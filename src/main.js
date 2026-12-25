@@ -38,6 +38,8 @@ const up=new V(0,1,0),down=new V(0,-1,0)
 const canvas=by('game')
 import {suits} from './suits.js'
 import {pilotActions} from './pilot-actions.js'
+import {createMultiplayerController} from './mp/controller.js'
+import {mountMultiplayerUI} from './mp/ui.js'
 async function launch(){
  const model=readOptions()
  const [view]=await Promise.all([makeView(canvas,model.video),prepare19()])
@@ -100,7 +102,7 @@ async function launch(){
  const launchTip='Hold W + Shift   /   Lean and launch',jumpTip='Take off with Space, then tap U'
  const padLaunch='Left stick ↑ + RB   /   Lean and launch',psLaunch=padLaunch.replace('RB','R1')
  const padJump='Take off with A, then LB + LT',psJump='Take off with ✕, then L1 + L2'
- let touch,carrier,deckFight,invasion,encounterVisible=false
+ let touch,carrier,deckFight,invasion,encounterVisible=false,mp=null,mpUI=null
  const hintFor=(keys,ps,xbox)=>touch?.enabled?(keys===launchTip?'Push the stick fully forward to launch':'Tap Lift, then Moves'): document.body.dataset.input==='gamepad'?document.body.dataset.pad==='ps'?ps:xbox:keys
  let practiceStart=false,padOpen=true,nextPadCheck=0
  let brace=0,braceTimer=0,preload=0,lastGust=-20
@@ -205,6 +207,7 @@ async function launch(){
    by('suitName').textContent=by('suitHud').textContent=kit.title.toUpperCase()
    by('suitLabel').textContent=String(suit+1).padStart(2,'0')+' / '+suits.length
    by('spec').textContent=kit.spec
+   mp?.syncSuit(suit)
    const detail=by('driveInfo')
    if(detail){
      detail.hidden=!kit.tip
@@ -275,7 +278,8 @@ async function launch(){
    hurt:(n,d)=>actions.hurt(n,d),crater:(p,r,d)=>breakAt(p,r,d,true,'invasion'),
    touchdown:(p,d)=>{city.roadCut(p,5.6);city.damage(p,5.4,d);alarm(p,36)},
    boom:(p,n,s)=>debris.hit(p,n,s),cue:name=>sound.combat(name)})
- function breakAt(p,r,d,continuous=false,source='',contact=null){
+ function breakAt(p,r,d,continuous=false,source='',contact=null,fromRemote=false){
+   if(!fromRemote)mp?.emitDestroy(p,r,d,continuous)
    alarm(p,27+r)
    const extra=(source==='carrier'?0:carrier.damage(p,r,d))+
      (source==='invasion'||!invasion.active?0:invasion.damage(p,r,d,contact))+
@@ -371,6 +375,7 @@ async function launch(){
  }
  function play(route=false,renew=false,patrol=false,practice=false,invade=invasion.active){
    if(mode==='boot')return
+   if(mp&&!mp.joined&&!stepping){mpUI?.open(true);return}
    manual.hide()
    sound.init();sound.click()
    clearKeys()
@@ -544,6 +549,16 @@ async function launch(){
  addEventListener('contextmenu',e=>e.preventDefault())
  addEventListener('keydown',e=>{
    let k=e.code
+   if(mpUI?.isOpen){
+     if(k==='Escape'&&mp?.joined){e.preventDefault();mpUI.close()}
+     return
+   }
+   if(k==='F9'&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.repeat){
+     e.preventDefault()
+     if(mode==='play')pause()
+     mpUI?.open(false)
+     return
+   }
    if(options.visible){if(k==='Escape'){e.preventDefault();options.close()}return}
    if(k==='Comma'&&!stats.open&&!by('guide').open&&!e.repeat&&!e.ctrlKey&&!e.metaKey){
      e.preventDefault();options.open();return
@@ -647,6 +662,7 @@ async function launch(){
      if(breakAt(center,r,up.clone()))debris.hit(center,up,1.3,true)
      if(actions.incidents.active)actions.incidents.area(center,r,55*kit.damage,up,'shock')
      fx.wave(center,r);sound.impact(true)
+     mp?.emitShot({kind:'shock',from:[center.x,center.y,center.z],radius:r,color:kit.color})
      shake=.25;glare=.8;shockCD=3.6
    }
  })
@@ -875,6 +891,7 @@ async function launch(){
      actions.startAction('slam')
      if(actions.incidents.active)actions.incidents.area(p,r,100*kit.damage,down,'slam')
      fx.wave(p,r);fx.hit(p,up,2);sound.impact(true)
+     mp?.emitShot({kind:'slam',from:[p.x,p.y,p.z],radius:r,color:kit.color})
      shake=.32;glare=1;shockCD=3.6;flying=true
      floor=land.ground(pos.x,pos.z)
    }
@@ -1149,6 +1166,7 @@ async function launch(){
      alarm(target,56)
      if(r.hit.building)city.gust(target,25)
      shake=.185;glare=.53;sound.impact(true)
+     mp?.emitShot({kind:'shock',from:[target.x,target.y,target.z],radius:17,color:0xffbd63})
      if(actions.incidents.active)actions.incidents.area(target,14,135*kit.damage,r.dir,'fracture')
      if(!r.hit.building){breakAt(target,13*kit.damage,r.dir);rupture=null;return}
    }
@@ -1186,6 +1204,7 @@ async function launch(){
    else if(rotary)projectiles.volley(a,target,hit?.normal,kit.color,!!hit,emitter)
    else fx.shot(a,target,false)
    if(shotDelay>0)return
+   mp?.emitShot({kind:laser?'beam':'pulse',from:[a.x,a.y,a.z],to:[target.x,target.y,target.z],color:kit.color})
    hand++
    winding=queuedShot=false
    const twin=suit===11&&!laser&&hand%3===0
@@ -1252,6 +1271,46 @@ async function launch(){
  touch=touch33({canvas,mode:()=>mode,aim:lookMove,shoot:shootButton,pause,
    riding:()=>!!pier.riding,dead:()=>actions.dead,options:()=>model.controls})
  graphics(model.video)
+ mp=createMultiplayerController({
+   scene,
+   labelLayer:by('mpNameTags'),
+   getLocalState:()=>({
+     p:[+pos.x.toFixed(2),+pos.y.toFixed(2),+pos.z.toFixed(2)],
+     v:[+vel.x.toFixed(2),+vel.y.toFixed(2),+vel.z.toFixed(2)],
+     y:+yaw.toFixed(3),
+     pt:+pitch.toFixed(3),
+     bk:+bank.toFixed(2),
+     fl:flying?1:0,
+     ld:landed?1:0,
+     bo:+boost.toFixed(2),
+     ai:+aim.toFixed(2),
+     fi:+fire.toFixed(2),
+     sp:+sprint.toFixed(2),
+     st:+strafe.toFixed(2),
+     dv:diving?1:0,
+     tn:+turn.toFixed(2),
+     hd:hand%2,
+     suit,
+     ac:actions.state?.action||'idle',
+     ph:+(actions.state?.phase||0).toFixed(2)
+   }),
+   applyRemoteBreak:packet=>{
+     const p=new V(packet.p[0],packet.p[1],packet.p[2])
+     const d=Array.isArray(packet.d)?new V(packet.d[0],packet.d[1],packet.d[2]).normalize():up.clone()
+     if(breakAt(p,Math.min(20,Math.max(1,Number(packet.r)||4)),d,!!packet.c,'',null,true))debris.hit(p,up,0.8)
+   },
+   onUiChange:snap=>mpUI?.render(snap),
+   onToast:(text,kind)=>mpUI?.showToast(text,kind),
+   onInviteReceived:inv=>mpUI?.showInvite(inv),
+   playInviteCue:()=>{try{sound.init();sound.click()}catch{}}
+ })
+ mpUI=mountMultiplayerUI({
+   controller:mp,
+   onEnterGame:()=>{sound.init();sound.click()},
+   onCloseModal:()=>{}
+ })
+ by('mpOpenBtn').onclick=()=>{if(mode==='play')pause();mpUI.open(false)}
+ if(stepping)mpUI.close()
  setSuit(0,true);menu()
  pose(.8);cameraFrame(.01);view.showcase(bay.scene)
  function preflight(){
@@ -1340,6 +1399,7 @@ async function launch(){
      port.separate(pos,vel)
      scene.userData.classicFlight=mode==='play'&&!invasion.active&&!course.active&&!actions.incidents.active
      pose(dt);cameraFrame(dt)
+     mp?.tick(dt,camera,mode,time)
      if(mode==='play'){
        actions.render(dt,yaw);if(!actions.dead)activateRift(dt);shoot();gear.draw();course.update(dt,eye(),camera,notify,sound.click);hud(dt);rideInfo()
      }else{

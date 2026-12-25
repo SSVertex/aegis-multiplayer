@@ -34,6 +34,7 @@
  <header>
   <div class="brand"><svg aria-hidden="true"><use href="#i-wing"/></svg><span>AEGIS</span></div>
   <div class="tools">
+   <button id="mpOpenBtn" type="button" title="Multiplayer &amp; LAN [F9]" aria-label="Multiplayer ve LAN"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>Multiplayer</span></button>
    <button id="settingsOpen" title="Settings [,]" aria-label="Settings" aria-haspopup="dialog" aria-controls="settings32"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2h4l.6 2.8 1.8 1 2.7-.85 2 3.5-2.1 2v3.1l2.1 2-2 3.5-2.7-.85-1.8 1L14 22h-4l-.6-2.8-1.8-1-2.7.85-2-3.5 2.1-2v-3.1l-2.1-2 2-3.5 2.7.85 1.8-1Z"/><circle cx="12" cy="12" r="3.3"/></svg></button>
    <button id="pauseSettings" class="paused" title="Settings [,]" aria-label="Settings" aria-haspopup="dialog" aria-controls="settings32"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2h4l.6 2.8 1.8 1 2.7-.85 2 3.5-2.1 2v3.1l2.1 2-2 3.5-2.7-.85-1.8 1L14 22h-4l-.6-2.8-1.8-1-2.7.85-2-3.5 2.1-2v-3.1l-2.1-2 2-3.5 2.7.85 1.8-1Z"/><circle cx="12" cy="12" r="3.3"/></svg></button>
    <button id="stats" title="Statistics" aria-label="Statistics" aria-haspopup="dialog" aria-controls="statistics"><svg aria-hidden="true"><use href="#i-stats"/></svg><span>Statistics</span></button>
@@ -207,6 +208,9 @@
  <div id="milestones"></div>
  <div class="logNote"><span>Area includes damaged bridge decks and estimated floor space lost.</span><span id="statsStorage"></span></div>
 </dialog>
+<div id="mpNameTags" aria-hidden="true"></div>
+<div id="mpRoot"></div>
+<footer id="mpFooter">Orijinal oyun: Mnilax (AEGIS) — Bu sürüm ticari olmayan multiplayer fan modudur. Orijinal kaynak: <a href="https://github.com/Mnilax/aegis" target="_blank" rel="noopener noreferrer">https://github.com/Mnilax/aegis</a> · <a href="https://x.com/mnilax" target="_blank" rel="noopener noreferrer">x.com/mnilax</a></footer>
 <div id="error" hidden></div>
 <script id="sky" type="text/plain">SKY_TEXTURE</script>
 <script id="street" type="application/json">ASPHALT_TEXTURES</script>

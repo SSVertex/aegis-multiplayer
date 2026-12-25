@@ -4,6 +4,8 @@
 
 <h3 align="center">A destructible city and a pair of rocket boots.</h3>
 
+> **Multiplayer & LAN Fan Mod (TR):** Bu sürüm, orijinal [AEGIS (Mnilax)](https://github.com/Mnilax/aegis) üzerine ticari olmayan **Online Multiplayer**, **LAN'da Oyna (oda + davet sistemi)**, **benzersiz isim kontrolü**, **tarayıcıda kalıcı ayarlar** ve **Vercel** desteği ekler. Kurulum, Supabase SQL/Security Rules, LAN sunucusu (`npm run lan`), GitHub fork ve Vercel deploy adımları için **[MULTIPLAYER_SETUP_TR.md](MULTIPLAYER_SETUP_TR.md)** rehberine bakın.
+
 <p align="center">
   <a href="src/main.js"><img alt="JavaScript" src="https://img.shields.io/badge/JavaScript-182439?style=flat-square&amp;logo=javascript&amp;logoColor=F7DF1E"></a>
   <a href="src/view.js"><img alt="Three.js" src="https://img.shields.io/badge/Three.js-182439?style=flat-square&amp;logo=threedotjs"></a>

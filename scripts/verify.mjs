@@ -42,7 +42,7 @@ for (const pkg of Object.values(JSON.parse(read('package-lock.json','utf8')).pac
 }
 if (existsSync('.git')) {
   const tracked = execFileSync('git',['ls-files','-z'],{encoding:'utf8'}).split('\0').filter(Boolean)
-  const forbidden = /(^|\/)(?:\.env(?:\..*)?|\.dev\.vars.*|\.wrangler|\.npmrc|\.netrc|node_modules|dist|artifacts|id_rsa|id_ed25519|wrangler\.toml|credentials\.json)(?:\/|$)|\.(?:key|pem|pfx|p12|zip|har|mp4|blend\d+)$/i
+  const forbidden = /(^|\/)(?:\.env(?!\.example$)(?:\..*)?|\.dev\.vars.*|\.wrangler|\.npmrc|\.netrc|node_modules|dist|artifacts|id_rsa|id_ed25519|wrangler\.toml|credentials\.json)(?:\/|$)|\.(?:key|pem|pfx|p12|zip|har|mp4|blend\d+)$/i
   const suspicious = /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----|(?:gh[pousr]_|github_pat_)[a-zA-Z0-9_]{30,}|https?:\/\/[^/\s:@]+:[^/\s@]+@|[a-z]:[\\/](?:Users|Documents and Settings)[\\/]|\/Users\/[^/\s]+\/|\/home\/[^/\s]+\//i
   for (const file of tracked) {
     if (/\.(?:blend|glb)$/i.test(file)) {
