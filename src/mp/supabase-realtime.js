@@ -1,10 +1,18 @@
 // Zero-dependency Supabase Realtime v2 (Phoenix Channels) + optional RPC client.
-// Uses WebSocket Presence for live player discovery & automatic disconnect cleanup,
-// Broadcast for low-latency state/event sync, and optional Postgres RPC for global
-// unique username locking when supabase/schema.sql has been applied.
+// Every async/Promise call is guarded with Promise.resolve(...) and try/catch so
+// undefined return values can never throw "Cannot read properties of undefined (reading 'catch')".
+
+function safeCatch(value, handler) {
+  try {
+    return Promise.resolve(value).catch(handler)
+  } catch (err) {
+    try { handler?.(err) } catch {}
+    return Promise.resolve(undefined)
+  }
+}
 
 function toWsUrl(httpUrl, anonKey) {
-  const base = httpUrl.replace(/\/+$/, '')
+  const base = String(httpUrl || '').replace(/\/+$/, '')
   const wsBase = base.startsWith('https://')
     ? 'wss://' + base.slice('https://'.length)
     : base.startsWith('http://')
@@ -23,7 +31,7 @@ export function createSupabaseClient(url, anonKey) {
   let heartbeatTimer = null
   let reconnectTimer = null
   let manualClose = false
-  let rpcAvailable = null // null = unknown, true/false after first probe
+  let rpcAvailable = null
   let connectPromise = null
   let isOpen = false
   let reconnectAttempt = 0
@@ -31,8 +39,7 @@ export function createSupabaseClient(url, anonKey) {
   let rttMs = 0
   let pendingPingAt = 0
 
-  const channels = new Map() // topic -> ChannelState
-
+  const channels = new Map()
   const nextRef = () => String(refCounter++)
 
   function send(msg) {
@@ -50,12 +57,7 @@ export function createSupabaseClient(url, anonKey) {
     heartbeatTimer = setInterval(() => {
       if (!isOpen) return
       pendingPingAt = performance.now()
-      send({
-        topic: 'phoenix',
-        event: 'heartbeat',
-        payload: {},
-        ref: nextRef()
-      })
+      send({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: nextRef() })
     }, 20000)
   }
 
@@ -104,26 +106,35 @@ export function createSupabaseClient(url, anonKey) {
 
     connectPromise = new Promise((resolve, reject) => {
       let settled = false
-      const wsUrl = toWsUrl(cleanUrl, cleanKey)
+      const finishResolve = () => {
+        if (!settled) {
+          settled = true
+          connectPromise = null
+          resolve()
+        }
+      }
+      const finishReject = err => {
+        if (!settled) {
+          settled = true
+          connectPromise = null
+          reject(err instanceof Error ? err : new Error(String(err || 'Connection error')))
+        }
+      }
+
       let socket
       try {
-        socket = new WebSocket(wsUrl)
+        socket = new WebSocket(toWsUrl(cleanUrl, cleanKey))
       } catch (err) {
-        connectPromise = null
-        statusHandler('error', err?.message || 'WebSocket başlatılamadı')
-        reject(err)
+        statusHandler('error', err?.message || 'Unable to start WebSocket')
+        finishReject(err)
         return
       }
       ws = socket
 
       const openTimeout = setTimeout(() => {
-        if (!settled) {
-          settled = true
-          connectPromise = null
-          try { socket.close() } catch {}
-          statusHandler('error', 'Supabase Realtime zaman aşımı')
-          reject(new Error('Supabase Realtime bağlantısı zaman aşımına uğradı.'))
-        }
+        try { socket.close() } catch {}
+        statusHandler('error', 'Realtime connection timed out')
+        finishReject(new Error('Supabase Realtime connection timed out.'))
       }, 10000)
 
       socket.addEventListener('open', () => {
@@ -133,11 +144,7 @@ export function createSupabaseClient(url, anonKey) {
         startHeartbeat()
         statusHandler('connected')
         for (const ch of channels.values()) joinChannelInternal(ch)
-        if (!settled) {
-          settled = true
-          connectPromise = null
-          resolve()
-        }
+        finishResolve()
       })
 
       socket.addEventListener('message', ev => {
@@ -147,7 +154,7 @@ export function createSupabaseClient(url, anonKey) {
         } catch {
           return
         }
-        const { topic, event, payload, ref } = msg
+        const { topic, event, payload, ref } = msg || {}
         if (topic === 'phoenix' && event === 'phx_reply' && pendingPingAt > 0) {
           rttMs = Math.max(1, Math.round(performance.now() - pendingPingAt))
           pendingPingAt = 0
@@ -163,7 +170,7 @@ export function createSupabaseClient(url, anonKey) {
             if (ch.lastPresence) ch.track(ch.lastPresence)
             ch.onJoin?.()
           } else {
-            ch.onError?.(payload?.response?.reason || 'Kanala bağlanılamadı')
+            ch.onError?.(payload?.response?.reason || 'Failed to join channel')
           }
           return
         }
@@ -199,13 +206,9 @@ export function createSupabaseClient(url, anonKey) {
       })
 
       socket.addEventListener('error', () => {
-        if (!settled) {
-          clearTimeout(openTimeout)
-          settled = true
-          connectPromise = null
-          statusHandler('error', 'Supabase bağlantı hatası')
-          reject(new Error('Supabase Realtime bağlantısı kurulamadı. URL ve Anon Key değerlerini kontrol edin.'))
-        }
+        clearTimeout(openTimeout)
+        statusHandler('error', 'Realtime connection error')
+        finishReject(new Error('Could not connect to Supabase Realtime. Verify your URL and Anon Key.'))
       })
 
       socket.addEventListener('close', () => {
@@ -213,11 +216,7 @@ export function createSupabaseClient(url, anonKey) {
         isOpen = false
         stopHeartbeat()
         for (const ch of channels.values()) ch.joined = false
-        connectPromise = null
-        if (!settled) {
-          settled = true
-          reject(new Error('Supabase Realtime bağlantısı kapandı.'))
-        }
+        finishReject(new Error('Supabase Realtime connection closed.'))
         if (!manualClose && channels.size > 0) {
           scheduleReconnect()
         } else if (manualClose) {
@@ -225,6 +224,8 @@ export function createSupabaseClient(url, anonKey) {
         }
       })
     })
+
+    return connectPromise
   }
 
   function scheduleReconnect() {
@@ -235,13 +236,13 @@ export function createSupabaseClient(url, anonKey) {
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null
       if (!manualClose && channels.size > 0) {
-        ensureSocket().catch(() => scheduleReconnect())
+        safeCatch(ensureSocket(), () => scheduleReconnect())
       }
     }, delay)
   }
 
   async function rpc(fnName, body, keepalive = false) {
-    if (rpcAvailable === false) return { skipped: true }
+    if (rpcAvailable === false || typeof fetch !== 'function') return { skipped: true }
     try {
       const res = await fetch(`${cleanUrl}/rest/v1/rpc/${fnName}`, {
         method: 'POST',
@@ -253,23 +254,28 @@ export function createSupabaseClient(url, anonKey) {
         body: JSON.stringify(body),
         keepalive
       })
+      if (!res) return { skipped: true }
       if (res.status === 404) {
         rpcAvailable = false
         return { skipped: true }
       }
       if (!res.ok) {
-        const text = await res.text().catch(() => '')
-        if (text.includes('PGRST202') || text.includes('does not exist')) {
+        const text = typeof res.text === 'function'
+          ? await safeCatch(res.text(), () => '')
+          : ''
+        if (String(text).includes('PGRST202') || String(text).includes('does not exist')) {
           rpcAvailable = false
           return { skipped: true }
         }
         return { error: text || `HTTP ${res.status}` }
       }
       rpcAvailable = true
-      const data = await res.json().catch(() => null)
+      const data = typeof res.json === 'function'
+        ? await safeCatch(res.json(), () => null)
+        : null
       return { ok: true, data }
     } catch (err) {
-      return { error: err?.message || 'Ağ hatası' }
+      return { error: err?.message || 'Network error' }
     }
   }
 
@@ -296,11 +302,7 @@ export function createSupabaseClient(url, anonKey) {
         return send({
           topic: ch.topic,
           event: 'presence',
-          payload: {
-            type: 'presence',
-            event: 'track',
-            payload: data
-          },
+          payload: { type: 'presence', event: 'track', payload: data },
           ref: nextRef(),
           join_ref: ch.joinRef
         })
@@ -311,10 +313,7 @@ export function createSupabaseClient(url, anonKey) {
         return send({
           topic: ch.topic,
           event: 'presence',
-          payload: {
-            type: 'presence',
-            event: 'untrack'
-          },
+          payload: { type: 'presence', event: 'untrack' },
           ref: nextRef(),
           join_ref: ch.joinRef
         })
@@ -324,11 +323,7 @@ export function createSupabaseClient(url, anonKey) {
         return send({
           topic: ch.topic,
           event: 'broadcast',
-          payload: {
-            type: 'broadcast',
-            event: eventName,
-            payload: data
-          },
+          payload: { type: 'broadcast', event: eventName, payload: data },
           ref: nextRef(),
           join_ref: ch.joinRef
         })
@@ -360,34 +355,33 @@ export function createSupabaseClient(url, anonKey) {
     get url() { return cleanUrl },
     get ping() { return rttMs },
     get connected() { return isOpen },
-    onStatus(fn) { statusHandler = fn },
-    connect: ensureSocket,
+    onStatus(fn) { statusHandler = typeof fn === 'function' ? fn : () => {} },
+    connect: () => safeCatch(ensureSocket(), err => { throw err }),
     createChannel,
     rpc,
-    async claimUsername(clientId, username, mode, roomCode) {
+    async claimUsername(clientId, username) {
       const res = await rpc('aegis_claim_username', {
         p_client_id: clientId,
         p_username: username,
-        p_mode: mode,
-        p_room_code: roomCode
+        p_mode: 'online',
+        p_room_code: 'ONLINE'
       })
-      if (res.skipped) return { ok: true, usedDb: false }
-      if (res.error) return { ok: true, usedDb: false, warning: res.error }
+      if (res.skipped || res.error) return { ok: true, usedDb: false }
       if (res.data === false || res.data?.ok === false) {
         return { ok: false, usedDb: true, reason: 'taken' }
       }
       return { ok: true, usedDb: true }
     },
-    heartbeatUsername(clientId, roomCode) {
+    heartbeatUsername(clientId) {
       if (rpcAvailable !== true) return
-      rpc('aegis_heartbeat_username', {
+      safeCatch(rpc('aegis_heartbeat_username', {
         p_client_id: clientId,
-        p_room_code: roomCode
-      })
+        p_room_code: 'ONLINE'
+      }), () => {})
     },
     releaseUsername(clientId) {
       if (rpcAvailable !== true) return
-      rpc('aegis_release_username', { p_client_id: clientId }, true)
+      safeCatch(rpc('aegis_release_username', { p_client_id: clientId }, true), () => {})
     },
     disconnect() {
       manualClose = true

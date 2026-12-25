@@ -1,8 +1,8 @@
-// Entry modal, LAN player roster, invite notifications, saved settings panel,
-// in-game HUD pill and attribution footer for AEGIS Multiplayer & LAN fan mod.
+// Online multiplayer entry modal, cosmetic armor skin selector, Safe Zone card,
+// 5-minute world reset countdown HUD pill, and attribution footer (100% English).
 
-import { suits } from '../suits.js'
-import { normalizeRoomCode } from './storage.js'
+import { ARMOR_SKINS } from './skins.js'
+import { formatCountdown } from './safezones.js'
 
 const ATTRIBUTION_URL = 'https://github.com/Mnilax/aegis'
 const AUTHOR_URL = 'https://x.com/mnilax'
@@ -17,14 +17,13 @@ function esc(str) {
 
 function statusText(snap) {
   if (snap.connStatus === 'connected') {
-    if (snap.transportKind === 'supabase') return 'Supabase bağlı'
-    if (snap.transportKind === 'local') return 'Yerel LAN sunucusu bağlı'
-    return 'Aynı tarayıcı demo modu (sekme senkronu)'
+    if (snap.transportKind === 'supabase') return 'Online server connected'
+    return 'Local multi-tab mode active'
   }
-  if (snap.connStatus === 'connecting') return 'Bağlanılıyor...'
-  if (snap.connStatus === 'reconnecting') return 'Yeniden bağlanılıyor...'
-  if (snap.connStatus === 'error') return snap.connDetail || 'Bağlantı hatası'
-  return 'Hazır'
+  if (snap.connStatus === 'connecting') return 'Connecting...'
+  if (snap.connStatus === 'reconnecting') return 'Reconnecting...'
+  if (snap.connStatus === 'error') return snap.connDetail || 'Connection issue'
+  return 'Ready'
 }
 
 export function mountMultiplayerUI({ controller, onEnterGame, onCloseModal }) {
@@ -32,25 +31,38 @@ export function mountMultiplayerUI({ controller, onEnterGame, onCloseModal }) {
   const footer = document.getElementById('mpFooter')
   if (footer) {
     footer.innerHTML =
-      `Orijinal oyun: Mnilax (AEGIS) — Bu sürüm ticari olmayan multiplayer fan modudur. ` +
-      `Orijinal kaynak: <a href="${ATTRIBUTION_URL}" target="_blank" rel="noopener noreferrer">${ATTRIBUTION_URL}</a> · ` +
+      `Original game: AEGIS by Mnilax — Non-commercial multiplayer fan mod. ` +
+      `Source: <a href="${ATTRIBUTION_URL}" target="_blank" rel="noopener noreferrer">${ATTRIBUTION_URL}</a> · ` +
       `<a href="${AUTHOR_URL}" target="_blank" rel="noopener noreferrer">x.com/mnilax</a>`
   }
 
+  const skinButtonsHtml = ARMOR_SKINS.map(s => `
+    <button type="button" class="mp-skin-btn" data-skin-id="${esc(s.id)}" title="${esc(s.label)} (cosmetic only)">
+      <span class="mp-skin-swatch" style="background:linear-gradient(135deg, ${esc(s.swatch)} 55%, ${esc(s.accent)} 100%)"></span>
+      <span class="mp-skin-name">${esc(s.label)}</span>
+    </button>
+  `).join('')
+
   root.innerHTML = `
-    <div id="mpHudBadge" hidden aria-live="polite">
-      <i class="mp-status-dot" id="mpHudDot"></i>
-      <b id="mpHudMode">ONLINE</b>
-      <span id="mpHudCount">1 oyuncu</span>
-      <small id="mpHudPing"></small>
+    <div id="mpHudStrip" aria-live="polite">
+      <div id="mpHudBadge" hidden>
+        <i class="mp-status-dot" id="mpHudDot"></i>
+        <b>ONLINE</b>
+        <span id="mpHudCount">1 pilot</span>
+        <small id="mpHudPing"></small>
+      </div>
+      <div id="mpResetBadge" title="Automatic world reset countdown">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8.5 8.5 0 1 1 1 6M4 4v6h6"/></svg>
+        <span id="mpResetClock">05:00</span>
+      </div>
     </div>
 
-    <div id="mpInviteToast" hidden role="alertdialog" aria-live="assertive">
-      <div class="mp-invite-text" id="mpInviteText"></div>
-      <div class="mp-invite-actions">
-        <button type="button" class="mp-btn-accept" id="mpInviteAccept">Kabul Et</button>
-        <button type="button" class="mp-btn-reject" id="mpInviteReject">Reddet</button>
-      </div>
+    <div id="mpShieldCard" hidden aria-live="polite">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 2 4 5.5V12c0 4.4 3.4 8.2 8 10 4.6-1.8 8-5.6 8-10V5.5Z"/>
+        <path d="m9 12 2 2 4-4"/>
+      </svg>
+      <span>SHIELDED</span>
     </div>
 
     <div id="mpToastWrap" aria-live="polite"></div>
@@ -62,34 +74,23 @@ export function mountMultiplayerUI({ controller, onEnterGame, onCloseModal }) {
             <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wing"/></svg>
             <div>
               <div class="mp-brand-title" id="mpModalTitle">AEGIS</div>
-              <span class="mp-brand-sub">Multiplayer &amp; LAN Fan Mod</span>
+              <span class="mp-brand-sub">Online Multiplayer Fan Mod</span>
             </div>
           </div>
           <div class="mp-head-actions">
-            <button type="button" class="mp-icon-btn" id="mpSettingsToggle" aria-pressed="false" title="Ayarlar (Tarayıcıda Kaydedilir)" aria-label="Multiplayer Ayarları">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M10 2h4l.6 2.8 1.8 1 2.7-.85 2 3.5-2.1 2v3.1l2.1 2-2 3.5-2.7-.85-1.8 1L14 22h-4l-.6-2.8-1.8-1-2.7.85-2-3.5 2.1-2v-3.1l-2.1-2 2-3.5 2.7.85 1.8-1Z"/></svg>
+            <button type="button" class="mp-icon-btn" id="mpSettingsToggle" aria-pressed="false" title="Settings (saved locally)" aria-label="Multiplayer Settings">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M10 2h4l.6 2.8 1.8 1 2.7-.85 2 3.5-2.1 2v3.1l2.1 2-2 3.5-2.7-.85-1.8 1L14 22h-4l-.6-2.8-1.8-1-2.7.85-2 3.5 2.1-2v-3.1l-2.1-2 2-3.5 2.7.85 1.8-1Z"/></svg>
             </button>
-            <button type="button" class="mp-icon-btn" id="mpCloseBtn" hidden title="Kapat" aria-label="Kapat">
+            <button type="button" class="mp-icon-btn" id="mpCloseBtn" hidden title="Close" aria-label="Close">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 5 14 14M5 19 19 5"/></svg>
             </button>
           </div>
         </div>
 
-        <div class="mp-modes" role="tablist" aria-label="Oyun modu">
-          <button type="button" role="tab" class="mp-mode-btn active" id="mpTabOnline" data-mp-mode="online" aria-selected="true">
-            Online Oyna
-            <small>Herkesle aynı dünyada</small>
-          </button>
-          <button type="button" role="tab" class="mp-mode-btn" id="mpTabLan" data-mp-mode="lan" aria-selected="false">
-            LAN'da Oyna
-            <small>Aynı ağ / oda &amp; davet</small>
-          </button>
-        </div>
-
         <div class="mp-notice" id="mpConnNotice">
           <div style="display:flex;align-items:center">
             <i class="mp-status-dot" id="mpConnDot"></i>
-            <span id="mpConnText">Hazır</span>
+            <span id="mpConnText">Ready</span>
           </div>
           <small id="mpConnPing" style="font-variant-numeric:tabular-nums"></small>
         </div>
@@ -97,96 +98,66 @@ export function mountMultiplayerUI({ controller, onEnterGame, onCloseModal }) {
         <form id="mpJoinForm" autocomplete="off">
           <div class="mp-field">
             <label class="mp-label" for="mpUsername">
-              <span>Oyuncu İsmi</span>
-              <span class="mp-hint">Sadece diğer oyuncular görür</span>
+              <span>Pilot Name</span>
+              <span class="mp-hint">Visible only to other players</span>
             </label>
-            <input id="mpUsername" class="mp-input" type="text" maxlength="18" placeholder="Örn: DemirKartal" spellcheck="false" />
+            <input id="mpUsername" class="mp-input" type="text" maxlength="18" placeholder="e.g. SkyVanguard" spellcheck="false" />
           </div>
 
-          <div class="mp-field" id="mpLanRoomField" hidden>
-            <div class="mp-row-2">
-              <div>
-                <label class="mp-label" for="mpLanRoom">
-                  <span>LAN Oda Kodu</span>
-                </label>
-                <input id="mpLanRoom" class="mp-input" type="text" maxlength="24" placeholder="AEGIS-LAN" spellcheck="false" />
-              </div>
-              <div>
-                <label class="mp-label" for="mpLanTransport">
-                  <span>LAN Bağlantı Türü</span>
-                </label>
-                <select id="mpLanTransport" class="mp-select">
-                  <option value="auto">Otomatik (En Uygun)</option>
-                  <option value="supabase">Bulut Oda (Supabase)</option>
-                  <option value="local">Yerel Sunucu (Node.js WS)</option>
-                  <option value="local-tabs">Aynı Tarayıcı Test</option>
-                </select>
-              </div>
+          <div class="mp-field">
+            <div class="mp-label">
+              <span>Armor Skin</span>
+              <span class="mp-hint">Cosmetic only · same stats</span>
+            </div>
+            <div class="mp-skin-grid" id="mpSkinGrid" role="radiogroup" aria-label="Armor skins">
+              ${skinButtonsHtml}
             </div>
           </div>
 
           <div class="mp-error" id="mpErrorBox" hidden role="alert"></div>
 
-          <div class="mp-lan-panel" id="mpLanPanel" hidden>
-            <div class="mp-roster-head">
-              <span id="mpRosterTitle">Aynı Ağdaki Aktif Oyuncular</span>
-              <button type="button" class="mp-invite-btn" id="mpRefreshBtn">Yenile</button>
-            </div>
-            <div class="mp-roster-list" id="mpRosterList">
-              <div class="mp-roster-empty">Aktif oyuncu aranıyor...</div>
-            </div>
-          </div>
-
           <div class="mp-cta-row">
-            <button type="submit" class="mp-primary-btn" id="mpJoinBtn">Oyuna Gir</button>
-            <button type="button" class="mp-secondary-btn mp-danger-btn" id="mpLeaveBtn" hidden>Çıkış Yap</button>
+            <button type="submit" class="mp-primary-btn" id="mpJoinBtn">Enter Online</button>
+            <button type="button" class="mp-secondary-btn mp-danger-btn" id="mpLeaveBtn" hidden>Sign Out</button>
           </div>
         </form>
 
         <div class="mp-settings-panel" id="mpSettingsPanel" hidden>
           <div class="mp-settings-title">
-            <span>Tarayıcı Ayarları</span>
-            <small id="mpSavedLabel">Tarayıcıda otomatik kaydedilir</small>
+            <span>Browser Settings</span>
+            <small id="mpSavedLabel">Saved automatically in browser</small>
           </div>
 
           <label class="mp-toggle">
-            <span>Diğer oyuncuların isimlerini göster</span>
+            <span>Show other players' name tags</span>
             <input type="checkbox" id="mpOptNames" />
           </label>
           <label class="mp-toggle">
-            <span>Oyun içi ağ &amp; ping göstergesi</span>
+            <span>Show in-game network &amp; ping badge</span>
             <input type="checkbox" id="mpOptHud" />
           </label>
           <label class="mp-toggle">
-            <span>Bina yıkımını senkronize et</span>
+            <span>Sync building destruction</span>
             <input type="checkbox" id="mpOptDestroy" />
           </label>
-          <label class="mp-toggle">
-            <span>Davet bildirim sesi</span>
-            <input type="checkbox" id="mpOptSound" />
-          </label>
 
-          <div class="mp-settings-divider">Bağlantı Yapılandırması (İsteğe Bağlı)</div>
+          <div class="mp-settings-divider">Custom Backend (Optional)</div>
           <div class="mp-field">
-            <label class="mp-label" for="mpLanServerUrl">Yerel LAN WebSocket Adresi</label>
-            <input id="mpLanServerUrl" class="mp-input" type="text" placeholder="ws://192.168.1.10:4174/ws" spellcheck="false" />
-          </div>
-          <div class="mp-field">
-            <label class="mp-label" for="mpSupaUrl">Özel Supabase Project URL</label>
+            <label class="mp-label" for="mpSupaUrl">Supabase Project URL</label>
             <input id="mpSupaUrl" class="mp-input" type="text" placeholder="https://xxxx.supabase.co" spellcheck="false" />
           </div>
           <div class="mp-field">
-            <label class="mp-label" for="mpSupaKey">Özel Supabase Anon Key</label>
+            <label class="mp-label" for="mpSupaKey">Supabase Anon Key</label>
             <input id="mpSupaKey" class="mp-input" type="password" placeholder="eyJ..." spellcheck="false" autocomplete="new-password" />
           </div>
           <div style="display:flex;justify-content:flex-end;margin-top:6px">
-            <button type="button" class="mp-secondary-btn" id="mpResetSettings">Ayarları Sıfırla</button>
+            <button type="button" class="mp-secondary-btn" id="mpResetSettings">Reset Settings</button>
           </div>
         </div>
 
         <div class="mp-attribution">
-          Orijinal oyun: <strong>Mnilax (AEGIS)</strong> — Bu sürüm ticari olmayan multiplayer fan modudur.<br />
-          Orijinal kaynak: <a href="${ATTRIBUTION_URL}" target="_blank" rel="noopener noreferrer">${ATTRIBUTION_URL}</a>
+          Original game: <strong>AEGIS by Mnilax</strong> — Non-commercial multiplayer fan mod.<br />
+          Source: <a href="${ATTRIBUTION_URL}" target="_blank" rel="noopener noreferrer">${ATTRIBUTION_URL}</a>
           &nbsp;·&nbsp; <a href="${AUTHOR_URL}" target="_blank" rel="noopener noreferrer">x.com/mnilax</a>
         </div>
       </div>
@@ -196,12 +167,6 @@ export function mountMultiplayerUI({ controller, onEnterGame, onCloseModal }) {
   const by = id => document.getElementById(id)
   const overlay = by('mpOverlay')
   const usernameInput = by('mpUsername')
-  const roomInput = by('mpLanRoom')
-  const transportSelect = by('mpLanTransport')
-  const lanRoomField = by('mpLanRoomField')
-  const lanPanel = by('mpLanPanel')
-  const rosterList = by('mpRosterList')
-  const rosterTitle = by('mpRosterTitle')
   const errorBox = by('mpErrorBox')
   const joinBtn = by('mpJoinBtn')
   const leaveBtn = by('mpLeaveBtn')
@@ -215,22 +180,20 @@ export function mountMultiplayerUI({ controller, onEnterGame, onCloseModal }) {
   const connPing = by('mpConnPing')
   const hudBadge = by('mpHudBadge')
   const hudDot = by('mpHudDot')
-  const hudMode = by('mpHudMode')
   const hudCount = by('mpHudCount')
   const hudPing = by('mpHudPing')
-  const inviteToast = by('mpInviteToast')
-  const inviteText = by('mpInviteText')
+  const resetClock = by('mpResetClock')
+  const resetBadge = by('mpResetBadge')
+  const shieldCard = by('mpShieldCard')
   const toastWrap = by('mpToastWrap')
+  const skinGrid = by('mpSkinGrid')
 
   const optNames = by('mpOptNames')
   const optHud = by('mpOptHud')
   const optDestroy = by('mpOptDestroy')
-  const optSound = by('mpOptSound')
-  const lanServerInput = by('mpLanServerUrl')
   const supaUrlInput = by('mpSupaUrl')
   const supaKeyInput = by('mpSupaKey')
 
-  let selectedMode = controller.settings.mode || 'online'
   let modalOpen = true
   let settingsOpen = false
 
@@ -240,73 +203,25 @@ export function mountMultiplayerUI({ controller, onEnterGame, onCloseModal }) {
   }
 
   function showSavedFlash(ok) {
-    savedLabel.textContent = ok ? 'Ayarlar tarayıcıda kaydedildi ✓' : 'Yalnızca bu oturumda geçerli'
+    savedLabel.textContent = ok ? 'Saved in browser ✓' : 'Session only'
   }
 
   function syncSettingsInputs(s) {
     if (document.activeElement !== usernameInput) usernameInput.value = s.username || ''
-    if (document.activeElement !== roomInput) roomInput.value = s.lanRoomCode || 'AEGIS-LAN'
-    transportSelect.value = s.lanTransport || 'auto'
     optNames.checked = !!s.showRemoteNames
     optHud.checked = !!s.showHudBadge
     optDestroy.checked = !!s.syncDestruction
-    optSound.checked = !!s.inviteSounds
-    if (document.activeElement !== lanServerInput) lanServerInput.value = s.lanServerUrl || ''
     if (document.activeElement !== supaUrlInput) supaUrlInput.value = s.customSupabaseUrl || ''
     if (document.activeElement !== supaKeyInput) supaKeyInput.value = s.customSupabaseAnonKey || ''
-  }
-
-  function applyModeTabs(mode) {
-    selectedMode = mode
-    const isLan = mode === 'lan'
-    by('mpTabOnline').classList.toggle('active', !isLan)
-    by('mpTabOnline').setAttribute('aria-selected', String(!isLan))
-    by('mpTabLan').classList.toggle('active', isLan)
-    by('mpTabLan').setAttribute('aria-selected', String(isLan))
-    lanRoomField.hidden = !isLan
-    lanPanel.hidden = !isLan
-  }
-
-  function renderRoster(snap) {
-    if (selectedMode !== 'lan') return
-    const items = snap.roster || []
-    const room = normalizeRoomCode(snap.settings.lanRoomCode)
-    rosterTitle.textContent = `Oda: ${room} (${items.length} aktif oyuncu)`
-    if (!items.length) {
-      rosterList.innerHTML = `<div class="mp-roster-empty">Bu odada henüz aktif oyuncu yok. Aynı oda kodunu veya yerel sunucuyu kullanan oyuncular burada canlı listelenir.</div>`
-      return
-    }
-    rosterList.innerHTML = items.map(p => {
-      const isMe = p.id === snap.clientId
-      const suitHex = '#' + (suits[p.suit]?.color ?? 0x89e8ff).toString(16).padStart(6, '0')
-      const pending = snap.pendingOutgoingInvite?.toId === p.id
-      return `
-        <div class="mp-roster-item">
-          <div class="mp-roster-info">
-            <i class="mp-nametag-dot" style="background:${suitHex};color:${suitHex}"></i>
-            <span class="mp-roster-name">${esc(p.username)}</span>
-            ${isMe ? '<span class="mp-roster-badge">Sen</span>' : ''}
-            ${p.ip ? `<small style="color:#6c88a3;font-size:10.5px">${esc(p.ip)}</small>` : ''}
-          </div>
-          ${isMe ? '' : `<button type="button" class="mp-invite-btn" data-invite-id="${esc(p.id)}" ${pending ? 'disabled' : ''}>${pending ? 'Bekleniyor...' : 'İstek At'}</button>`}
-        </div>
-      `
-    }).join('')
-
-    rosterList.querySelectorAll('[data-invite-id]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const target = items.find(p => p.id === btn.dataset.inviteId)
-        if (target) controller.sendInvite(target)
-      })
+    skinGrid.querySelectorAll('.mp-skin-btn').forEach(btn => {
+      const active = btn.dataset.skinId === (s.skin || 'default')
+      btn.classList.toggle('active', active)
+      btn.setAttribute('aria-checked', String(active))
     })
   }
 
   function render(snap) {
     syncSettingsInputs(snap.settings)
-    if (!modalOpen) {
-      // keep selectedMode synced when reopened
-    }
-    applyModeTabs(selectedMode)
 
     connDot.className = 'mp-status-dot ' + snap.connStatus
     connText.textContent = statusText(snap)
@@ -314,49 +229,47 @@ export function mountMultiplayerUI({ controller, onEnterGame, onCloseModal }) {
     connNotice.classList.toggle('warn', !snap.supabaseConfigured && snap.transportKind === 'local-tabs')
 
     if (!snap.supabaseConfigured && snap.transportKind === 'local-tabs' && !snap.joined) {
-      connText.textContent = 'Supabase ayarlı değil — aynı tarayıcı sekmelerinde anında test edebilirsiniz'
+      connText.textContent = 'Running in local multi-tab mode (add Supabase keys for global online)'
     }
 
     joinBtn.disabled = snap.joining
     joinBtn.textContent = snap.joining
-      ? 'Kontrol ediliyor...'
+      ? 'Checking...'
       : snap.joined
-        ? 'Oyuna Dön'
-        : selectedMode === 'lan'
-          ? 'LAN Odasına Katıl'
-          : 'Online Oyuna Gir'
+        ? 'Return to Game'
+        : 'Enter Online'
 
     leaveBtn.hidden = !snap.joined
     closeBtn.hidden = !snap.joined
 
-    // In-game compact pill
     const showHud = snap.joined && snap.settings.showHudBadge
     hudBadge.hidden = !showHud
     if (showHud) {
       hudDot.className = 'mp-status-dot ' + snap.connStatus
-      hudMode.textContent = snap.activeSessionRoom.startsWith('aegis-pair-')
-        ? 'LAN ÖZEL'
-        : snap.settings.mode === 'lan'
-          ? `LAN · ${snap.settings.lanRoomCode}`
-          : 'ONLINE'
       const total = Math.max(1, snap.roster.length)
-      hudCount.textContent = `${total} oyuncu`
+      hudCount.textContent = total === 1 ? '1 pilot' : `${total} pilots`
       hudPing.textContent = snap.pingMs > 0 ? `${snap.pingMs} ms` : ''
     }
 
-    renderRoster(snap)
+    if (resetClock) {
+      resetClock.textContent = formatCountdown(snap.worldResetRemaining)
+      resetBadge.classList.toggle('soon', snap.worldResetRemaining <= 30)
+    }
+
+    if (shieldCard) {
+      shieldCard.hidden = !snap.inSafeZone
+    }
   }
 
   function open(focusInput = true) {
     modalOpen = true
-    selectedMode = controller.settings.mode || 'online'
     showError('')
     overlay.hidden = false
     if (document.pointerLockElement) {
       try { document.exitPointerLock() } catch {}
     }
     render(controller.getSnapshot())
-    controller.browseLobby()
+    Promise.resolve(controller.browseLobby()).catch(() => {})
     if (focusInput && !controller.joined) {
       setTimeout(() => usernameInput.focus({ preventScroll: true }), 40)
     }
@@ -377,53 +290,19 @@ export function mountMultiplayerUI({ controller, onEnterGame, onCloseModal }) {
       el.style.opacity = '0'
       el.style.transition = 'opacity 0.25s'
       setTimeout(() => el.remove(), 260)
-    }, 3600)
+    }, 3400)
   }
 
-  function showInvite(inv) {
-    if (!inv) {
-      inviteToast.hidden = true
-      return
-    }
-    inviteText.innerHTML = `<strong>${esc(inv.fromName)}</strong> kişisi seninle oynamak istiyor.`
-    inviteToast.hidden = false
-  }
-
-  // Event bindings
-  by('mpTabOnline').addEventListener('click', () => {
-    selectedMode = 'online'
-    showError('')
-    showSavedFlash(controller.updateSettings({ mode: 'online' }))
-    controller.browseLobby()
-  })
-
-  by('mpTabLan').addEventListener('click', () => {
-    selectedMode = 'lan'
-    showError('')
-    showSavedFlash(controller.updateSettings({ mode: 'lan' }))
-    controller.browseLobby()
+  skinGrid.addEventListener('click', e => {
+    const btn = e.target.closest('.mp-skin-btn')
+    if (!btn) return
+    const id = btn.dataset.skinId
+    showSavedFlash(controller.updateSettings({ skin: id }))
   })
 
   usernameInput.addEventListener('input', () => {
     showError('')
     showSavedFlash(controller.updateSettings({ username: usernameInput.value }))
-  })
-
-  roomInput.addEventListener('change', () => {
-    const code = normalizeRoomCode(roomInput.value)
-    roomInput.value = code
-    showSavedFlash(controller.updateSettings({ lanRoomCode: code }))
-    controller.browseLobby()
-  })
-
-  transportSelect.addEventListener('change', () => {
-    showSavedFlash(controller.updateSettings({ lanTransport: transportSelect.value }))
-    controller.browseLobby()
-  })
-
-  by('mpRefreshBtn').addEventListener('click', () => {
-    controller.browseLobby()
-    showToast('Oyuncu listesi güncelleniyor...', 'info')
   })
 
   settingsBtn.addEventListener('click', () => {
@@ -435,33 +314,27 @@ export function mountMultiplayerUI({ controller, onEnterGame, onCloseModal }) {
   for (const [el, key] of [
     [optNames, 'showRemoteNames'],
     [optHud, 'showHudBadge'],
-    [optDestroy, 'syncDestruction'],
-    [optSound, 'inviteSounds']
+    [optDestroy, 'syncDestruction']
   ]) {
     el.addEventListener('change', () => {
       showSavedFlash(controller.updateSettings({ [key]: el.checked }))
     })
   }
 
-  lanServerInput.addEventListener('change', () => {
-    showSavedFlash(controller.updateSettings({ lanServerUrl: lanServerInput.value.trim() || 'ws://127.0.0.1:4174/ws' }))
-    if (selectedMode === 'lan') controller.browseLobby()
-  })
   supaUrlInput.addEventListener('change', () => {
     showSavedFlash(controller.updateSettings({ customSupabaseUrl: supaUrlInput.value.trim() }))
-    controller.browseLobby()
+    Promise.resolve(controller.browseLobby()).catch(() => {})
   })
   supaKeyInput.addEventListener('change', () => {
     showSavedFlash(controller.updateSettings({ customSupabaseAnonKey: supaKeyInput.value.trim() }))
-    controller.browseLobby()
+    Promise.resolve(controller.browseLobby()).catch(() => {})
   })
 
   by('mpResetSettings').addEventListener('click', () => {
     const s = controller.resetSettings()
-    selectedMode = s.mode
     syncSettingsInputs(s)
     showSavedFlash(true)
-    showToast('Multiplayer ayarları varsayılana sıfırlandı.', 'info')
+    showToast('Settings reset to defaults.', 'info')
   })
 
   by('mpJoinForm').addEventListener('submit', async e => {
@@ -473,28 +346,29 @@ export function mountMultiplayerUI({ controller, onEnterGame, onCloseModal }) {
       onEnterGame?.()
       return
     }
-    const res = await controller.join(usernameInput.value, selectedMode)
-    if (!res.ok) {
-      showError(res.error)
-      return
+    try {
+      const res = await Promise.resolve(controller.join(usernameInput.value))
+      if (!res?.ok) {
+        showError(res?.error || 'Could not join online session.')
+        return
+      }
+      showToast(`Connected as ${res.username}.`, 'success')
+      close()
+      onEnterGame?.()
+    } catch (err) {
+      showError(err?.message || 'Connection failed.')
     }
-    showToast(`${res.username} olarak bağlanıldı!`, 'success')
-    close()
-    onEnterGame?.()
   })
 
   leaveBtn.addEventListener('click', () => {
     controller.leave()
     showError('')
-    showToast('Oturumdan çıkıldı. İsminiz boşa düştü.', 'info')
+    showToast('Signed out. Your username is now available.', 'info')
     render(controller.getSnapshot())
   })
 
   closeBtn.addEventListener('click', () => close())
-  by('mpInviteAccept').addEventListener('click', () => controller.respondToInvite(true))
-  by('mpInviteReject').addEventListener('click', () => controller.respondToInvite(false))
 
-  // Keep game shortcuts isolated while typing inside the modal.
   overlay.addEventListener('keydown', e => {
     if (e.key === 'Escape' && controller.joined) {
       e.preventDefault()
@@ -504,14 +378,13 @@ export function mountMultiplayerUI({ controller, onEnterGame, onCloseModal }) {
   })
 
   render(controller.getSnapshot())
-  controller.browseLobby()
+  Promise.resolve(controller.browseLobby()).catch(() => {})
 
   return {
     get isOpen() { return modalOpen },
     open,
     close,
     render,
-    showToast,
-    showInvite
+    showToast
   }
 }

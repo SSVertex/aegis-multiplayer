@@ -101,10 +101,11 @@ export function specials({scene,hero,sound,fx,trace,hit,assist,patrol}){
        if(h){
          // One contact per opponent and per hand. Space out scenery
          // cuts independently so frame rate cannot multiply damage.
-         if(h.enemy&&!blade.struck.has(h.enemy)){
-           blade.struck.add(h.enemy);reports.sweepHits++
+         const targetKey=h.enemy??(h.player?h.targetId:null)
+         if(targetKey&&!blade.struck.has(targetKey)){
+           blade.struck.add(targetKey);reports.sweepHits++
            hit({...h,dir,radius:2.4,damage:47,type:'sweep'})
-         }else if(!h.enemy&&t-blade.cut>=.046&&(blade.cut<0||blade.last.distanceToSquared(h.point)>5.76)){
+         }else if(!targetKey&&t-blade.cut>=.046&&(blade.cut<0||blade.last.distanceToSquared(h.point)>5.76)){
            blade.cut=t;blade.last.copy(h.point);reports.sweepCuts++
            hit({...h,dir,radius:2.4,damage:47,type:'sweep'})
          }

@@ -136,7 +136,7 @@ export function audio(){
     const n=ctx.createBufferSource();n.buffer=noise;n.loop=loop;return n
   }
   function init(){
-    if(ctx){if(ctx.state==='suspended')ctx.resume()?.catch?.(()=>{});return}
+    if(ctx){if(ctx.state==='suspended'){try{Promise.resolve(ctx.resume?.()).catch(()=>{})}catch{}}return}
     const Audio=window.AudioContext||window.webkitAudioContext
     if(!Audio)return
     try{ctx=new Audio({latencyHint:'interactive'})}catch{return}
@@ -208,7 +208,7 @@ export function audio(){
     bed=loop('effects');cue=oneShot('effects')
     flightBed=loop('flight');flightCue=oneShot('flight')
     ambientBed=loop('ambience');ambientCue=oneShot('ambience')
-    if(ctx.state==='suspended')ctx.resume()?.catch?.(()=>{})
+    if(ctx.state==='suspended'){try{Promise.resolve(ctx.resume?.()).catch(()=>{})}catch{}}
   }
   function sleep(v,t){
     if(!v.src)return

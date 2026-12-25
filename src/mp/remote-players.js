@@ -1,13 +1,13 @@
 // Remote player renderer:
-// - Spawns a real AEGIS hero rig for each remote player (with safe disposal on leave).
+// - Spawns a real AEGIS hero rig for each remote player with safe disposal on leave.
 // - Smoothly interpolates position, velocity dead-reckoning (clamped), yaw & pitch.
-// - Renders remote weapon effects (palm pulses, beams, shockwaves).
-// - Projects floating name tags ONLY for OTHER players — local player's own name
-//   is NEVER created or rendered on their own screen.
+// - Syncs both suit index and cosmetic armor skin palette (no stat changes).
+// - Projects floating name tags ONLY for OTHER players (local player never labeled).
 
 import * as T from 'three'
 import { createHero } from '../hero.js'
 import { suits } from '../suits.js'
+import { applySkinToHero, getSkinById } from './skins.js'
 
 const MAX_REMOTE_HEROES = 12
 const STALE_PLAYER_MS = 12000
@@ -19,45 +19,45 @@ function lerpAngle(a, b, t) {
 }
 
 function disposeObjectTree(root) {
-  const sharedTextures = new Set()
   root.traverse(obj => {
     if (obj.geometry && typeof obj.geometry.dispose === 'function') {
       obj.geometry.dispose()
     }
     const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : []
     for (const m of mats) {
-      if (m && typeof m.dispose === 'function') {
-        // Do NOT dispose shared module-level textures (e.g. titan finish grain map).
-        for (const k of Object.keys(m)) {
-          if (m[k]?.isTexture) sharedTextures.add(m[k])
-        }
-        m.dispose()
-      }
+      if (m && typeof m.dispose === 'function') m.dispose()
     }
   })
-  void sharedTextures
 }
 
 export function createRemotePlayersManager({ scene, localClientId, labelLayer, getSettings }) {
-  const remotes = new Map() // id -> RemoteState
-  const shotFX = [] // temporary pulse/beam/ring visuals
+  const remotes = new Map()
+  const shotFX = []
   const tmpPos = new V()
   const tmpProj = new V()
   const tmpDir = new V()
+  const tmpCenter = new V()
+  const tmpOff = new V()
+  const REMOTE_SPHERES = [[1.58, 0.34], [1.08, 0.42], [0.52, 0.34]]
 
   const boltGeo = new T.CylinderGeometry(0.055, 0.055, 1, 6, 1, true)
   boltGeo.rotateX(Math.PI / 2)
   const ringGeo = new T.RingGeometry(0.75, 1.0, 28)
   ringGeo.rotateX(-Math.PI / 2)
 
-  function makeLabel(username, suitIdx) {
+  function dotColorFor(suitIdx, skinId) {
+    const skin = getSkinById(skinId)
+    if (skin.palette) return skin.swatch
+    return '#' + (suits[suitIdx]?.color ?? 0x89e8ff).toString(16).padStart(6, '0')
+  }
+
+  function makeLabel(username, suitIdx, skinId) {
     const el = document.createElement('div')
     el.className = 'mp-nametag'
     el.hidden = true
     const dot = document.createElement('i')
     dot.className = 'mp-nametag-dot'
-    const colorHex = '#' + (suits[suitIdx]?.color ?? 0x89e8ff).toString(16).padStart(6, '0')
-    dot.style.background = colorHex
+    dot.style.background = dotColorFor(suitIdx, skinId)
     const name = document.createElement('span')
     name.className = 'mp-nametag-name'
     name.textContent = username
@@ -68,8 +68,7 @@ export function createRemotePlayersManager({ scene, localClientId, labelLayer, g
     return { el, dot, name, dist }
   }
 
-  function ensureRemote(id, username, suit = 0) {
-    // Hard rule: never instantiate or label the local player as a remote entity.
+  function ensureRemote(id, username, suit = 0, skin = 'default') {
     if (!id || id === localClientId) return null
     let r = remotes.get(id)
     if (r) {
@@ -83,12 +82,13 @@ export function createRemotePlayersManager({ scene, localClientId, labelLayer, g
     const hero = useHero ? createHero(scene) : null
     if (hero) {
       hero.setSuit(suit)
+      applySkinToHero(hero, skin, suit)
       hero.root.visible = false
     }
     const marker = !hero
       ? new T.Mesh(
           new T.OctahedronGeometry(0.9),
-          new T.MeshBasicMaterial({ color: suits[suit]?.color ?? 0x89e8ff })
+          new T.MeshBasicMaterial({ color: dotColorFor(suit, skin) })
         )
       : null
     if (marker) {
@@ -98,11 +98,12 @@ export function createRemotePlayersManager({ scene, localClientId, labelLayer, g
 
     r = {
       id,
-      username: username || 'Oyuncu',
+      username: username || 'Pilot',
       suit,
+      skin,
       hero,
       marker,
-      label: makeLabel(username || 'Oyuncu', suit),
+      label: makeLabel(username || 'Pilot', suit, skin),
       hasState: false,
       lastPacketAt: performance.now(),
       lastRecvClock: Date.now(),
@@ -126,7 +127,8 @@ export function createRemotePlayersManager({ scene, localClientId, labelLayer, g
       hand: 0,
       action: 'idle',
       phase: 0,
-      time: 0
+      hp: 100,
+      eliminated: false
     }
     remotes.set(id, r)
     return r
@@ -134,7 +136,9 @@ export function createRemotePlayersManager({ scene, localClientId, labelLayer, g
 
   function applyState(packet) {
     if (!packet?.id || packet.id === localClientId) return
-    const r = ensureRemote(packet.id, packet.u || packet.username, packet.suit ?? 0)
+    const nextSuit = Number.isInteger(packet.suit) && suits[packet.suit] ? packet.suit : 0
+    const nextSkin = typeof packet.sk === 'string' ? packet.sk : 'default'
+    const r = ensureRemote(packet.id, packet.u || packet.username, nextSuit, nextSkin)
     if (!r) return
 
     const now = performance.now()
@@ -165,20 +169,35 @@ export function createRemotePlayersManager({ scene, localClientId, labelLayer, g
     r.hand = Number(packet.hd) || 0
     r.action = typeof packet.ac === 'string' ? packet.ac : 'idle'
     r.phase = Number(packet.ph) || 0
+    const hp = Number(packet.hp)
+    if (Number.isFinite(hp)) {
+      r.hp = Math.max(0, Math.min(100, hp))
+      if (r.hp > 0) r.eliminated = false
+    }
 
-    const nextSuit = Number.isInteger(packet.suit) && suits[packet.suit] ? packet.suit : 0
+    let styleChanged = false
     if (nextSuit !== r.suit) {
       r.suit = nextSuit
       r.hero?.setSuit(nextSuit)
-      const colorHex = '#' + (suits[nextSuit]?.color ?? 0x89e8ff).toString(16).padStart(6, '0')
-      r.label.dot.style.background = colorHex
-      r.marker?.material?.color?.setHex?.(suits[nextSuit]?.color ?? 0x89e8ff)
+      styleChanged = true
+    }
+    if (nextSkin !== r.skin) {
+      r.skin = nextSkin
+      styleChanged = true
+    }
+    if (styleChanged) {
+      applySkinToHero(r.hero, r.skin, r.suit)
+      const colorCss = dotColorFor(r.suit, r.skin)
+      r.label.dot.style.background = colorCss
+      r.marker?.material?.color?.set?.(colorCss)
     }
 
     r.lastPacketAt = now
     r.lastRecvClock = Date.now()
-    if (r.hero) r.hero.root.visible = true
-    if (r.marker) r.marker.visible = true
+    const alive = !r.eliminated && r.hp > 0
+    if (r.hero) r.hero.root.visible = alive
+    if (r.marker) r.marker.visible = alive
+    if (!alive) r.label.el.hidden = true
   }
 
   function spawnShot(packet) {
@@ -198,7 +217,7 @@ export function createRemotePlayersManager({ scene, localClientId, labelLayer, g
       mesh.position.set(ox, oy, oz)
       mesh.scale.setScalar(1.2)
       scene.add(mesh)
-      shotFX.push({ kind: 'ring', mesh, age: 0, maxAge: 0.55, radius: Number(packet.radius) || 14 })
+      shotFX.push({ kind: 'ring', mesh, age: 0, maxAge: 0.52, radius: Number(packet.radius) || 10 })
       return
     }
 
@@ -219,10 +238,84 @@ export function createRemotePlayersManager({ scene, localClientId, labelLayer, g
     tmpDir.copy(to).sub(from).normalize()
     mesh.position.copy(from).addScaledVector(tmpDir, len * 0.5)
     mesh.lookAt(to)
-    const thick = kind === 'beam' ? 1.7 : 1.0
+    const thick = kind === 'beam' ? 1.5 : 0.95
     mesh.scale.set(thick, thick, len)
     scene.add(mesh)
     shotFX.push({ kind: 'beam', mesh, age: 0, maxAge: kind === 'beam' ? 0.14 : 0.18 })
+  }
+
+  function markEliminated(id) {
+    const r = remotes.get(id)
+    if (!r) return
+    r.hp = 0
+    r.eliminated = true
+    if (r.hero) r.hero.root.visible = false
+    if (r.marker) r.marker.visible = false
+    r.label.el.hidden = true
+  }
+
+  function ray(origin, dir, maxDistance, r = 0) {
+    if (!origin || !dir) return null
+    const d = tmpDir.copy(dir).normalize()
+    let hit = null
+    for (const [id, rp] of remotes.entries()) {
+      if (!rp.hasState || rp.eliminated || rp.hp <= 0) continue
+      for (const [h, rad] of REMOTE_SPHERES) {
+        tmpCenter.copy(rp.pos)
+        tmpCenter.y += h
+        tmpOff.copy(tmpCenter).sub(origin)
+        const along = tmpOff.dot(d)
+        if (along < 0) continue
+        const radius = rad + r
+        const disc = along * along - tmpOff.lengthSq() + radius * radius
+        if (disc < 0) continue
+        const distance = Math.max(0, along - Math.sqrt(disc))
+        if (distance > maxDistance) continue
+        const point = origin.clone().addScaledVector(d, distance)
+        const normal = point.clone().sub(tmpCenter)
+        if (normal.lengthSq() < 0.0001) normal.copy(d).negate()
+        else normal.normalize()
+        maxDistance = distance
+        hit = { distance, point, normal, player: true, targetId: id }
+      }
+    }
+    return hit
+  }
+
+  function target(origin, dir, len, cone = 0.52) {
+    if (!origin || !dir) return null
+    const d = tmpDir.copy(dir).normalize()
+    let best = null
+    let score = -Infinity
+    for (const rp of remotes.values()) {
+      if (!rp.hasState || rp.eliminated || rp.hp <= 0) continue
+      tmpCenter.copy(rp.pos)
+      tmpCenter.y += 1.08
+      tmpOff.copy(tmpCenter).sub(origin)
+      const dist = tmpOff.length()
+      if (dist > len || dist < 0.01) continue
+      const dot = tmpOff.multiplyScalar(1 / dist).dot(d)
+      if (dot < cone) continue
+      const s = dot * 0.7 + 0.3 * (1 - dist / len)
+      if (s <= score) continue
+      score = s
+      best = tmpCenter.clone()
+    }
+    return best
+  }
+
+  function splash(center, radius) {
+    const hits = []
+    if (!center || !(radius > 0)) return hits
+    for (const [id, rp] of remotes.entries()) {
+      if (!rp.hasState || rp.eliminated || rp.hp <= 0) continue
+      tmpCenter.copy(rp.pos)
+      tmpCenter.y += 1.08
+      if (tmpCenter.distanceTo(center) <= radius + 0.72) {
+        hits.push({ id, point: tmpCenter.clone() })
+      }
+    }
+    return hits
   }
 
   function remove(id) {
@@ -277,24 +370,26 @@ export function createRemotePlayersManager({ scene, localClientId, labelLayer, g
         r.label.el.hidden = true
         continue
       }
+      if (r.eliminated || r.hp <= 0) {
+        if (r.hero) r.hero.root.visible = false
+        if (r.marker) r.marker.visible = false
+        r.label.el.hidden = true
+        continue
+      }
 
-      // Clamped dead-reckoning to keep fast flight silky smooth between 20Hz packets.
       const lagSec = Math.min(0.18, Math.max(0, (nowPerf - r.lastPacketAt) * 0.001))
       tmpPos.copy(r.targetPos).addScaledVector(r.vel, lagSec)
-      const jumpSq = r.pos.distanceToSquared(tmpPos)
-      if (jumpSq > 120 * 120) r.pos.copy(tmpPos) // teleport snap
+      if (r.pos.distanceToSquared(tmpPos) > 120 * 120) r.pos.copy(tmpPos)
       else r.pos.lerp(tmpPos, smoothPos)
 
       r.yaw = lerpAngle(r.yaw, r.targetYaw, smoothRot)
       r.pitch = r.pitch + (r.targetPitch - r.pitch) * smoothRot
-      r.time = simTime
 
       if (r.hero) {
         r.hero.root.position.copy(r.pos)
         r.hero.root.rotation.y = r.yaw
         r.hero.root.visible = gameMode !== 'home'
         const horizSpeed = Math.hypot(r.vel.x, r.vel.z)
-        const speed = r.vel.length()
         r.hero.update(dt, {
           time: simTime,
           suit: r.suit,
@@ -305,7 +400,7 @@ export function createRemotePlayersManager({ scene, localClientId, labelLayer, g
           fire: r.fire,
           pitch: r.pitch,
           run: r.landed ? Math.min(1, horizSpeed / 7) : 0,
-          speed,
+          speed: r.vel.length(),
           grounded: r.landed,
           sprint: r.sprint,
           turn: r.turn,
@@ -322,7 +417,6 @@ export function createRemotePlayersManager({ scene, localClientId, labelLayer, g
         r.marker.visible = gameMode !== 'home'
       }
 
-      // Floating name tag ONLY for remote players (own player is never in this map).
       if (!showTags) {
         r.label.el.hidden = true
         continue
@@ -350,7 +444,6 @@ export function createRemotePlayersManager({ scene, localClientId, labelLayer, g
       r.label.dist.textContent = distance > 32 ? `${Math.round(distance)} m` : ''
     }
 
-    // Update remote weapon visuals
     for (let i = shotFX.length - 1; i >= 0; i--) {
       const fx = shotFX[i]
       fx.age += dt
@@ -377,6 +470,10 @@ export function createRemotePlayersManager({ scene, localClientId, labelLayer, g
     clear,
     pruneMembers,
     update,
+    markEliminated,
+    ray,
+    target,
+    splash,
     get count() { return remotes.size }
   }
 }

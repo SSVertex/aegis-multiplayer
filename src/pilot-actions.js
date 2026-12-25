@@ -8,7 +8,7 @@ const duration={idle:1,pulse:.244,punch:.365,cross:.435,kick:.58,uppercut:.593,p
 const combo=['punch','cross','kick','uppercut']
 const names={somersault:'Jet rebound',sweep:'Solar sweep',chest:'Core burst',salvo:'Salvo',flame:'Fire jets',dodge:'Evade',backroll:'Back roll',parry:'Riposte',lift:'Lift',carry:'Carry',throw:'Throw',airdrop:'Air drop',block:'Guard',hurt:'Hit',uppercut:'Uppercut',cross:'Cross',punch:'Jab',kick:'Kick',ko:'Offline'}
 const moveSkills=['chest','salvo','flame','sweep']
-export function pilotActions({scene,camera,fx,land,trace,sound,notify,alarm,city,hero,pos,vel,heading,lateral,eye,pressed,breakAt,debris,kick,knocked,rebound,interceptHit,externalFight,externalRay,externalTarget}){
+export function pilotActions({scene,camera,fx,land,trace,sound,notify,alarm,city,hero,pos,vel,heading,lateral,eye,pressed,breakAt,debris,kick,knocked,rebound,interceptHit,externalFight,externalRay,externalTarget,allowPlayerDamage=()=>true,inSafeZone=()=>false,playerHit,playerArea}){
  const evadeDir=new V()
  let hp=100,elapsed=0,phase=0,action='idle',stance=0,dodgeSide=1,chain=0,chainLife=0,invuln=0,parry=0
  let age=0,attackDelivered=false,clears=0,target=null,focused=false,queued=false,bruised=0,comboBonus=0
@@ -36,15 +36,17 @@ export function pilotActions({scene,camera,fx,land,trace,sound,notify,alarm,city
    const safe=aimTrace(cameraOrigin,delta.normalize(),len+.3,.06)
    return safe?.enemy?safe:h
  }
- function hit({point,dir,normal,radius,damage,type,enemy}){
+ function hit({point,dir,normal,radius,damage,type,enemy,player,targetId}){
    const n=normal??up
    const scale=type==='sweep'?.34:type==='flame'?.43:type==='salvo'?1.01:type==='chest'?1.55:.96
    if(incidents.active){
      if(enemy)incidents.damage(enemy,damage*kit.damage,dir,type,point)
-     else if(type!=='sweep')incidents.area(point,radius*1.17,damage*kit.damage,dir,type)
+     else if(type!=='sweep'&&!player)incidents.area(point,radius*1.17,damage*kit.damage,dir,type)
    }
+   if(player)playerHit?.({targetId,player:true,point},damage*kit.damage,dir,type,point)
+   else if(type!=='sweep')playerArea?.(point,radius*1.17,damage*kit.damage,dir,type)
    const sustained=type==='sweep'||type==='flame'||type==='chest'
-   if(!enemy&&breakAt(point,radius*kit.damage,dir,sustained))debris.hit(point,n,scale)
+   if(!enemy&&!player&&breakAt(point,radius*kit.damage,dir,sustained))debris.hit(point,n,scale)
    fx.hit(point,n,enemy?Math.min(scale,.41):scale,sustained)
    if(type!=='flame'&&(type!=='sweep'||enemy))sound.impact(false,type)
    kick(sustained?.009:.071*scale,sustained?.008:.06*scale)
@@ -58,6 +60,11 @@ export function pilotActions({scene,camera,fx,land,trace,sound,notify,alarm,city
    if(city.cargo)city.releaseCargo(new V(0,-2,0))
    carrying=launched=false
  }
+ function protect(seconds=2.5){
+   const t=Number(seconds)||0
+   if(t>0)grace=Math.max(grace,t)
+ }
+ function respawnProtection(){return grace}
  function reset(){
    hp=100;grace=invuln=parry=chainLife=chain=clears=bruised=stance=comboBonus=0
    target=focusPoint=null;focused=queued=air=false;airHits=0
@@ -70,7 +77,8 @@ export function pilotActions({scene,camera,fx,land,trace,sound,notify,alarm,city
    grace=1.05
  }
  function hurt(amount,dir){
-   if(!(incidents.active||externalFight?.())||hp<=0||invuln>0||grace>0||action==='dodge'&&phase<.82||action==='backroll'&&phase>.071&&phase<.718)return 0
+   if(!allowPlayerDamage()||inSafeZone())return 0
+   if(hp<=0||invuln>0||grace>0||action==='dodge'&&phase<.82||action==='backroll'&&phase>.071&&phase<.718)return 0
    if(interceptHit?.(dir)){invuln=.17;return 0}
    const front=!dir||dir.dot(heading)<.28
    if(pressed('KeyK')&&front&&!carrying){
@@ -288,6 +296,16 @@ export function pilotActions({scene,camera,fx,land,trace,sound,notify,alarm,city
        }
      }
    }
+   else if(h.player){
+     const loss=playerHit?.(h,[24,30,51,54][i]*kit.damage*glove,d,action,h.point)??0
+     if(air&&loss>0){
+       airHits++;connected=true
+       if(i>=2){
+         recoil.copy(d).lerp(heading,.43).setY(0).normalize().multiplyScalar(-6.2)
+         recoil.y=2.3-1.1*d.y
+       }
+     }
+   }
    else if(breakAt(h.point,[1.34,1.59,2.5,2.32][i]*kit.damage*Math.sqrt(glove),d))debris.hit(h.point,h.normal,.35)
    fx.hit(h.point,h.normal,.32*glove);fx.flash(h.point,kit.color,1.62*glove,.12)
    if(glove>1)fx.wave(h.point,2.16)
@@ -372,7 +390,7 @@ export function pilotActions({scene,camera,fx,land,trace,sound,notify,alarm,city
        if(item.lastElementChild.textContent!==digit)item.lastElementChild.textContent=digit
     }
  }
- return {incidents,aimTrace,sight,assist,hit,hurt,input,update,move,render,start,reset,clear,startAction,
+ return {incidents,aimTrace,sight,assist,hit,hurt,input,update,move,render,start,reset,clear,startAction,protect,respawnProtection,
    get state(){return {action,phase,kneeDrive,stance,dodgeSide,airWind,airDrive,airReturn}},get dead(){return hp<=0},get label(){return names[action]},
    get canFire(){return hp>0&&['idle','pulse','beam','launch'].includes(action)},
    get rangedFire(){return action==='beam'||moveSkills.includes(action)},

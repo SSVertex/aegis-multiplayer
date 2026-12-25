@@ -257,7 +257,11 @@ function armorMaterial() {
   };
   return {material, current, shade, studio, forward, nozzle, detail, finishMap, energy(value) {
     finish[7].z=1.9*value;finish[8].z=3.3*value;
-  }, set(i) {colors.forEach((color,k) => color.setHex(finishes[i][k]));}};
+  }, set(i) {colors.forEach((color,k) => color.setHex(finishes[i][k]));},
+  setPalette(palette) {
+    if (!Array.isArray(palette) || palette.length < 12) return;
+    colors.forEach((color, k) => color.setHex(palette[k]));
+  }};
 }
 
 const node = (parent,x=0,y=0,z=0) => {
@@ -1699,15 +1703,21 @@ export function createHero(scene) {
   const assembly=titan?.assembly??makeAssembly(sections,armor);
   const wardrobe=suitRig(rig);
   const motion=makeMotion(rig);
-  let suit=-1,latch=0,auxiliary;
+  let suit=-1,latch=0,auxiliary,activeSkin=null;
   function setSuit(i){
     const value=suits[i]?i:0;
     if(suit===value)return;
     suit=value;
     assembly.close();
-    armor.set(suit);
+    if(activeSkin)armor.setPalette(activeSkin);
+    else armor.set(suit);
     wardrobe.set(suit);
     if(suit===20)auxiliary??=fitAuxiliaryJets(limbs);
+  }
+  function setSkin(palette, fallbackSuit=suit){
+    activeSkin = Array.isArray(palette) && palette.length >= 12 ? palette : null;
+    if(activeSkin)armor.setPalette(activeSkin);
+    else armor.set(suits[fallbackSuit]?fallbackSuit:0);
   }
   function update(dt,state){
     if(suit<0||state.suit!=null)setSuit(state.suit??0);
@@ -1749,7 +1759,7 @@ export function createHero(scene) {
     const steps=({low:4,medium:5,high:7,ultra:9})[name]||9;
     for(const t of jetTaps)t.value=steps;
   }
-  return {...rig,update,setSuit,quality,assembly,material:armor.material,
+  return {...rig,update,setSuit,setSkin,quality,assembly,material:armor.material,
     armorMaterial(i){const a=armorMaterial();a.set(i);return a.material},
     get stridePhase(){return motion.phase},
   };

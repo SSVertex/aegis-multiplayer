@@ -40,6 +40,8 @@ import {suits} from './suits.js'
 import {pilotActions} from './pilot-actions.js'
 import {createMultiplayerController} from './mp/controller.js'
 import {mountMultiplayerUI} from './mp/ui.js'
+import {applySkinToHero} from './mp/skins.js'
+import {isPointInSafeZone,isActionBlockedBySafeZone} from './mp/safezones.js'
 async function launch(){
  const model=readOptions()
  const [view]=await Promise.all([makeView(canvas,model.video),prepare19()])
@@ -115,8 +117,46 @@ async function launch(){
  const gear=equipment({scene,hero,pos,vel,eye,camera,trace,heading,notify,fx,sound,
    recharge:inc=>{power=Math.min(1,power+inc)}})
  const externalFight=()=>!!(deckFight?.active||invasion?.active&&!invasion.won)
- const actions=pilotActions({externalFight,externalRay:(...args)=>deckFight?.ray(...args),
-  externalTarget:(...args)=>invasion?.target(...args),scene,camera,fx,land,trace,sound,notify,alarm:scene.userData.alarm,interceptHit:gear.intercept,
+ function dealRemoteHit(hit,amount,dir,type='pulse',point=null){
+   const target=hit?.targetId
+   const at=point??hit?.point
+   if(!target||!mp||!(amount>0)||actions?.dead)return 0
+   if(isActionBlockedBySafeZone(pos,at,carrier?.root?.position))return 0
+   const loss=Math.max(1,Math.round(amount))
+   mp.emitDamage({target,amount:loss,dir:dir?[dir.x,dir.y,dir.z]:[0,-1,0],kind:type})
+   return loss
+ }
+ function dealRemoteArea(center,radius,amount,dir,type='pulse'){
+   if(!mp||!center||!(radius>0)||!(amount>0)||actions?.dead)return 0
+   if(isPointInSafeZone(pos,carrier?.root?.position)||isPointInSafeZone(center,carrier?.root?.position))return 0
+   const hits=mp.remoteSplash?.(center,radius)??[]
+   let total=0
+   for(const t of hits){
+     if(isPointInSafeZone(t.point,carrier?.root?.position))continue
+     const loss=Math.max(1,Math.round(amount))
+     mp.emitDamage({target:t.id,amount:loss,dir:dir?[dir.x,dir.y,dir.z]:[0,-1,0],kind:type})
+     total+=loss
+   }
+   return total
+ }
+ const actions=pilotActions({externalFight,
+  externalRay:(from,dir,len,r)=>{
+    let best=deckFight?.ray(from,dir,len,r)??null
+    const remote=mp?.remoteRay?.(from,dir,best?.distance??len,r??0)??null
+    if(remote&&(!best||remote.distance<best.distance))best=remote
+    return best
+  },
+  allowPlayerDamage:()=>true,
+  inSafeZone:()=>isPointInSafeZone(pos,carrier?.root?.position),
+  playerHit:(hit,amount,dir,type,point)=>dealRemoteHit(hit,amount,dir,type,point),
+  playerArea:(point,radius,amount,dir,type)=>dealRemoteArea(point,radius,amount,dir,type),
+  externalTarget:(from,dir,len,cone)=>{
+    const inv=invasion?.target(from,dir,len,cone)??null
+    const remote=mp?.remoteTarget?.(from,dir,len,cone)??null
+    if(!inv)return remote
+    if(!remote)return inv
+    return from.distanceToSquared(remote)<from.distanceToSquared(inv)?remote:inv
+  },scene,camera,fx,land,trace,sound,notify,alarm:scene.userData.alarm,interceptHit:gear.intercept,
   city,hero,pos,vel,heading,lateral,eye,pressed,breakAt,debris,
   rebound:()=>flying&&!diving&&aero.spring(pos,vel,direction(yaw,0),true),
    kick:(amount,light,hold=0)=>{shake=Math.max(shake,amount);glare=Math.max(glare,light);stutter=Math.max(stutter,hold)},
@@ -198,7 +238,7 @@ async function launch(){
    lockSuit()
    if(!init){sound.init();sound.click();poseFlash=1}
    suit=(n+suits.length)%suits.length;kit=suits[suit]
-   hero.setSuit(suit);bay.select(suit);fx.tint(suit?kit.color:null,kit);sound.suit(suit)
+   hero.setSuit(suit);applySkinToHero(hero,mp?.settings?.skin||'default',suit);bay.select(suit);fx.tint(suit?kit.color:null,kit);sound.suit(suit)
    if(by('boostStat')){
      by('boostStat').textContent=Math.round(kit.boost*3.6)
      by('forceStat').textContent=kit.damage.toFixed(2)
@@ -247,11 +287,15 @@ async function launch(){
  }
  const projectiles=arcs(scene,actions.aimTrace,(hit,axis,scale)=>{
    const target=hit.point,n=hit.normal??up
-   fx.wave(target,7);fx.hit(target,n,1.3);fx.flash(target,0xffac41,1.6,.105)
-   actions.incidents.area(target,6,54*scale,axis,'pulse')
-   if(breakAt(target,8.75*scale,axis))debris.hit(target,n,1.1)
+   if(isActionBlockedBySafeZone(pos,target,carrier?.root?.position)){
+     fx.hit(target,n,.45);return
+   }
+   fx.wave(target,5.5);fx.hit(target,n,1.15);fx.flash(target,0xffac41,1.35,.105)
+   actions.incidents.area(target,5.2,48*scale,axis,'pulse')
+   dealRemoteArea(target,5.2,48*scale,axis,'pulse')
+   if(breakAt(target,4.8*scale,axis,false,'',null,false,'orb'))debris.hit(target,n,.95)
    sound.impact(false,'salvo')
-   shake=Math.max(shake,.062*Math.min(1,45/Math.max(1,pos.distanceTo(target))))
+   shake=Math.max(shake,.05*Math.min(1,45/Math.max(1,pos.distanceTo(target))))
  })
  carrier=carrier33(scene,{notify,ground:land.ground,lots:city.lots,roof:(o,d,l)=>blocks.ray(o,d,l),
    collapse:(p,r,d,lot)=>{
@@ -278,17 +322,39 @@ async function launch(){
    hurt:(n,d)=>actions.hurt(n,d),crater:(p,r,d)=>breakAt(p,r,d,true,'invasion'),
    touchdown:(p,d)=>{city.roadCut(p,5.6);city.damage(p,5.4,d);alarm(p,36)},
    boom:(p,n,s)=>debris.hit(p,n,s),cue:name=>sound.combat(name)})
- function breakAt(p,r,d,continuous=false,source='',contact=null,fromRemote=false){
-   if(!fromRemote)mp?.emitDestroy(p,r,d,continuous)
-   alarm(p,27+r)
-   const extra=(source==='carrier'?0:carrier.damage(p,r,d))+
-     (source==='invasion'||!invasion.active?0:invasion.damage(p,r,d,contact))+
-     (deckFight.active?deckFight.damage(p,r,d):0)
-   const objects=works30.damage(p,r)+city.damage(p,r,d)+port.damage(p,r,d)+pier.damage(p,r)
-   const surface=(objects>0&&r<8&&p.y>.08)?0:land.damage(p,r)
-   const n=blocks.damage(p,r,d,null,continuous)+objects+surface
+ const FIRE_MODE_PROFILE={
+   pulse:{damage:1.0,radius:2.35,terrainFactor:.32},
+   twin:{damage:1.25,radius:3.4,terrainFactor:.42},
+   beam:{damage:.72,radius:1.9,terrainFactor:.2},
+   rotary:{damage:.55,radius:1.35,terrainFactor:.15},
+   orb:{damage:1.35,radius:4.8,terrainFactor:.55},
+   shock:{damage:1.15,radius:9.2,terrainFactor:.38},
+   slam:{damage:1.45,radius:7.4,terrainFactor:.62},
+   fracture:{damage:1.6,radius:8.6,terrainFactor:.55},
+   invasion:{damage:1.0,radius:4.5,terrainFactor:.4}
+ }
+ function breakAt(p,r,d,continuous=false,source='',contact=null,fromRemote=false,fireMode='pulse'){
+   if(isActionBlockedBySafeZone(fromRemote?null:pos,p,carrier?.root?.position))return 0
+   const profile=FIRE_MODE_PROFILE[source==='invasion'?'invasion':fireMode]||FIRE_MODE_PROFILE.pulse
+   const scaledR=Math.min(11,Math.max(.6,r*Math.min(1.35,profile.damage)))
+   if(!fromRemote)mp?.emitDestroy(p,scaledR,d,continuous)
+   alarm(p,24+scaledR)
+   const extra=(source==='carrier'?0:carrier.damage(p,scaledR,d))+
+     (source==='invasion'||!invasion.active?0:invasion.damage(p,scaledR,d,contact))+
+     (deckFight.active?deckFight.damage(p,scaledR,d):0)
+   const objects=works30.damage(p,scaledR)+city.damage(p,scaledR,d)+port.damage(p,scaledR,d)+pier.damage(p,scaledR)
+   // Realistic ground shattering: suppress spammy micro-craters from continuous beams/pulses
+   const terrainR=Math.min(4.2,scaledR*profile.terrainFactor)
+   const allowTerrain=!continuous&&terrainR>=2.1&&!(objects>0&&scaledR<8&&p.y>.08)
+   const surface=allowTerrain?land.damage(p,terrainR):0
+   const n=blocks.damage(p,scaledR,d,null,continuous)+objects+surface
    if(n){hitCount+=n;view.shadow()}
    return n+extra
+ }
+ function applyWorldReset(fromRemote){
+   works30.reset();blocks.reset();city.reset();port.reset();pier.reset();land.reset();debris.reset()
+   hitCount=0;padOpen=true;rupture=null;view.shadow()
+   mpUI?.showToast(fromRemote?'World reset synchronized.':'World reset complete.','info')
  }
  function clearMotion(){
    acro.reset();boostLift=flightAngle=roofTone=0
@@ -305,6 +371,7 @@ async function launch(){
  function reset(jump=true,patrol=actions.incidents.active,invade=invasion.active){
    if(invasion.active)invasion.reset()
    encounterVisible=false;document.body.classList.remove('encounter33')
+   deathPending=false;respawnTimer=0
    stats.flush()
    projectiles.clear();actions.reset();gear.clear(true);clearMotion()
    power=1;lockedOut=false;shotDelay=shockCD=ruptureCD=0;rupture=null
@@ -319,6 +386,67 @@ async function launch(){
    }
    if(lighting==null&&view.dusk&&!launchAssist)view.sunset(false)
    stats.anchor();view.shadow()
+ }
+ const SPAWN_PROTECTION_SEC=2.5,RESPAWN_DELAY_SEC=2
+ let deathPending=false,respawnTimer=0
+ const RESPAWN_ANCHORS=[[0,320],[-208,-987],[-156,150],[320,180],[-360,80],[260,-120],[-300,-260],[420,-420],[-420,-520],[520,-760],[-120,-980],[640,160],[-640,-240]]
+ function snapToGround(x,z){
+   if(!Number.isFinite(x)||!Number.isFinite(z))return null
+   const hit=trace(new V(x,90,z),down,190,.45,true)
+   if(!hit?.point||!(hit.normal?.y>.68))return null
+   if(hit.point.y>18)return null
+   if(land.ground.isWater?.(hit.point.x,hit.point.z))return null
+   const clearance=trace(new V(hit.point.x,hit.point.y+.45,hit.point.z),up,3,.3,false,false,true)
+   if(clearance&&clearance.distance<1.35)return null
+   return new V(hit.point.x,hit.point.y+.021,hit.point.z)
+ }
+ function findRespawnPoint(){
+   if(Math.random()<.3){
+     const floor=deckFloor()
+     if(floor)return new V(floor.x,floor.y+.018,floor.z)
+   }
+   const anchors=RESPAWN_ANCHORS.slice()
+   for(let i=anchors.length-1;i>0;i--){
+     const j=Math.floor(Math.random()*(i+1))
+     ;[anchors[i],anchors[j]]=[anchors[j],anchors[i]]
+   }
+   for(let i=0;i<28;i++){
+     let x,z
+     if(i<18){x=(Math.random()*2-1)*760;z=-1120+Math.random()*1900}
+     else{const a=anchors[i-18];if(!a)break;x=a[0];z=a[1]}
+     const p=snapToGround(x,z)
+     if(p)return p
+   }
+   return snapToGround(0,320)??new V(0,.021,320)
+ }
+ function respawnPlayer(){
+   const point=findRespawnPoint()
+   pos.copy(point);vel.set(0,0,0)
+   yaw=Math.random()*Math.PI*2;pitch=0;turn=0;bank=0;boost=0
+   flying=false;landed=true;diving=false
+   preload=deckLoad=0;clearKeys();gear.clear()
+   actions.reset();actions.protect?.(SPAWN_PROTECTION_SEC)
+   heading.copy(direction(yaw,pitch));lateral.set(Math.cos(yaw),0,-Math.sin(yaw))
+   deathPending=false;respawnTimer=0
+   stats.anchor();view.shadow()
+   notify('Respawned   /   Spawn shield active',2)
+   mpUI?.showToast?.('Respawned with spawn protection.','success')
+   requestLock()
+ }
+ function updateDeathRespawn(dt){
+   if(!actions.dead){
+     if(deathPending){deathPending=false;respawnTimer=0}
+     return
+   }
+   if(!deathPending){
+     deathPending=true;respawnTimer=RESPAWN_DELAY_SEC
+     vel.setScalar(0);flying=false;landed=true;diving=false
+     mp?.emitDeath?.()
+     mpUI?.showToast?.('Armor offline. Respawning...','warn')
+     notify('Armor offline   /   Respawning',RESPAWN_DELAY_SEC)
+   }
+   respawnTimer-=dt
+   if(respawnTimer<=0)respawnPlayer()
  }
  function checkPad(){
    nextPadCheck=time+1
@@ -370,7 +498,7 @@ async function launch(){
  function requestLock(){
    if(stepping||touch?.enabled||document.body.dataset.input==='gamepad')return
    if(document.pointerLockElement!==canvas){
-     try{canvas.requestPointerLock?.()?.catch?.(()=>{})}catch{}
+     try{Promise.resolve(canvas.requestPointerLock?.()).catch(()=>{})}catch{}
    }
  }
  function play(route=false,renew=false,patrol=false,practice=false,invade=invasion.active){
@@ -431,8 +559,8 @@ async function launch(){
  const gallery=mountView(by('gallery').parentNode,{onChange:({view})=>{overview(view==='list');sound.click()}})
  const fullscreen=mountExpand(by('full').parentNode,{onChange:async({expanded})=>{
    try{
-     if(expanded)await document.documentElement.requestFullscreen()
-     else await document.exitFullscreen()
+     if(expanded)await Promise.resolve(document.documentElement.requestFullscreen?.()).catch(()=>syncFullscreen())
+     else await Promise.resolve(document.exitFullscreen?.()).catch(()=>syncFullscreen())
    }catch{syncFullscreen()}
  }})
  function syncFullscreen(){fullscreen.setExpanded(!!document.fullscreenElement)}
@@ -658,12 +786,13 @@ async function launch(){
      if(flying){if(landed)depart(0);landed=false;vel.y=Math.max(vel.y,11);pos.y+=.12}
    }
    if(k==='KeyQ'&&shockCD<=0&&actions.startAction('shock')){
-     const center=eye(),r=17*kit.damage
-     if(breakAt(center,r,up.clone()))debris.hit(center,up,1.3,true)
-     if(actions.incidents.active)actions.incidents.area(center,r,55*kit.damage,up,'shock')
+     const center=eye(),r=FIRE_MODE_PROFILE.shock.radius*kit.damage
+     if(breakAt(center,r,up.clone(),false,'',null,false,'shock'))debris.hit(center,up,1.15,true)
+     if(actions.incidents.active&&!isPointInSafeZone(center,carrier?.root?.position))actions.incidents.area(center,r,48*kit.damage,up,'shock')
+     dealRemoteArea(center,r,48*kit.damage,up,'shock')
      fx.wave(center,r);sound.impact(true)
      mp?.emitShot({kind:'shock',from:[center.x,center.y,center.z],radius:r,color:kit.color})
-     shake=.25;glare=.8;shockCD=3.6
+     shake=.22;glare=.68;shockCD=3.6
    }
  })
  addEventListener('keyup',e=>{if(pad.down(e.code)||touch?.down(e.code))return;keys.delete(e.code);if(e.code==='Digit6')gear.release()})
@@ -886,13 +1015,14 @@ async function launch(){
    let floor=land.ground(pos.x,pos.z)
    if(diving&&(landed||pos.y<=floor+.03)){
      diving=false;vel.setScalar(0);pos.y=Math.max(floor+.08,pos.y)
-     const p=eye(),r=12*kit.damage
-     if(breakAt(p,r,down.clone()))debris.hit(p,up,1.7,true)
+     const p=eye(),r=FIRE_MODE_PROFILE.slam.radius*kit.damage
+     if(breakAt(p,r,down.clone(),false,'',null,false,'slam'))debris.hit(p,up,1.45,true)
      actions.startAction('slam')
-     if(actions.incidents.active)actions.incidents.area(p,r,100*kit.damage,down,'slam')
-     fx.wave(p,r);fx.hit(p,up,2);sound.impact(true)
+     if(actions.incidents.active&&!isPointInSafeZone(p,carrier?.root?.position))actions.incidents.area(p,r,82*kit.damage,down,'slam')
+     dealRemoteArea(p,r,82*kit.damage,down,'slam')
+     fx.wave(p,r);fx.hit(p,up,1.6);sound.impact(true)
      mp?.emitShot({kind:'slam',from:[p.x,p.y,p.z],radius:r,color:kit.color})
-     shake=.32;glare=1;shockCD=3.6;flying=true
+     shake=.26;glare=.82;shockCD=3.6;flying=true
      floor=land.ground(pos.x,pos.z)
    }
    if(pos.y<=floor+.025){
@@ -1161,19 +1291,22 @@ async function launch(){
      for(const palm of hero.palms)fx.shot(palm.getWorldPosition(new V()),target,false)
      if(!r.hit){rupture=null;ruptureCD=.6;return}
      r.dir=heading.clone()
-     fx.hit(target,r.hit.normal,2.7);fx.wave(target,17)
-     debris.hit(target,r.hit.normal,1.65,true)
-     alarm(target,56)
-     if(r.hit.building)city.gust(target,25)
-     shake=.185;glare=.53;sound.impact(true)
-     mp?.emitShot({kind:'shock',from:[target.x,target.y,target.z],radius:17,color:0xffbd63})
-     if(actions.incidents.active)actions.incidents.area(target,14,135*kit.damage,r.dir,'fracture')
-     if(!r.hit.building){breakAt(target,13*kit.damage,r.dir);rupture=null;return}
+     fx.hit(target,r.hit.normal,2.1);fx.wave(target,11)
+     debris.hit(target,r.hit.normal,1.35,true)
+     alarm(target,42)
+     if(r.hit.building&&!isActionBlockedBySafeZone(pos,target,carrier?.root?.position))city.gust(target,18)
+     shake=.15;glare=.44;sound.impact(true)
+     mp?.emitShot({kind:'shock',from:[target.x,target.y,target.z],radius:11,color:0xffbd63})
+     if(actions.incidents.active&&!isActionBlockedBySafeZone(pos,target,carrier?.root?.position))actions.incidents.area(target,10,115*kit.damage,r.dir,'fracture')
+     dealRemoteArea(target,10,115*kit.damage,r.dir,'fracture')
+     if(!r.hit.building){breakAt(target,FIRE_MODE_PROFILE.fracture.radius*kit.damage,r.dir,false,'',null,false,'fracture');rupture=null;return}
    }
-   if(r.age>=.31+r.stage*.095){
-     const removed=blocks.damage(r.hit.point,6+r.stage*11,r.dir,r.hit,true)
-     if(removed){view.shadow();hitCount+=removed;shake=Math.max(shake,.066)}
-     if(++r.stage>=8)rupture=null
+   if(r.age>=.31+r.stage*.11){
+     if(!isActionBlockedBySafeZone(pos,r.hit.point,carrier?.root?.position)){
+       const removed=blocks.damage(r.hit.point,4+r.stage*3.6,r.dir,r.hit,true)
+       if(removed){view.shadow();hitCount+=removed;shake=Math.max(shake,.05)}
+     }
+     if(++r.stage>=5)rupture=null
    }
  }
  function shoot(){
@@ -1213,15 +1346,25 @@ async function launch(){
      sound.combat('cascade')
      fx.flash(a,kit.color,.54,.069)
    }else sound.shot(laser,(hand-1)%2,a.distanceTo(target))
+   const fmode=rotary?'rotary':twin?'twin':laser?'beam':'pulse'
+   const fprofile=FIRE_MODE_PROFILE[fmode]
+   const shotDamage=(rotary?9:twin?44:laser?11:24)*fprofile.damage*kit.damage
    if(hit?.enemy){
-     actions.incidents.damage(hit.enemy,(rotary?9:twin?50:laser?12:25)*kit.damage,d,laser?'beam':'pulse',target)
+     if(!isActionBlockedBySafeZone(pos,target,carrier?.root?.position)){
+       actions.incidents.damage(hit.enemy,shotDamage,d,laser?'beam':'pulse',target)
+     }
      fx.hit(target,hit.normal,.24);fx.flash(target,kit.color,1.05,.072);sound.combat('hit')
      shake=Math.max(shake,laser?.009:.044)
+   }else if(hit?.player){
+     if(dealRemoteHit(hit,shotDamage,d,laser?'beam':'pulse',target)>0){
+       fx.hit(target,hit.normal,.24);fx.flash(target,kit.color,1.05,.072);sound.combat('hit')
+       shake=Math.max(shake,laser?.009:.044)
+     }
    }else if(hit){
-     if(breakAt(target,(rotary?2.45:twin?6.7:laser?5.15:3.88)*kit.damage,d,laser,'',hit))debris.hit(target,hit.normal,laser?.88:1.1)
-     fx.hit(target,hit.normal,laser?.8:1,laser)
+     if(breakAt(target,fprofile.radius*kit.damage,d,laser,'',hit,false,fmode))debris.hit(target,hit.normal,laser?.72:.95)
+     fx.hit(target,hit.normal,laser?.7:.9,laser)
      sound.impact()
-     shake=Math.max(shake,laser?.009:.037)
+     shake=Math.max(shake,laser?.009:.032)
    }
    shotDelay=rotary?.073:laser?.092:.151
  }
@@ -1290,25 +1433,40 @@ async function launch(){
      dv:diving?1:0,
      tn:+turn.toFixed(2),
      hd:hand%2,
+     hp:Math.round(actions.stats().hp),
      suit,
+     sk:mp?.settings?.skin||'default',
      ac:actions.state?.action||'idle',
      ph:+(actions.state?.phase||0).toFixed(2)
    }),
    applyRemoteBreak:packet=>{
      const p=new V(packet.p[0],packet.p[1],packet.p[2])
      const d=Array.isArray(packet.d)?new V(packet.d[0],packet.d[1],packet.d[2]).normalize():up.clone()
-     if(breakAt(p,Math.min(20,Math.max(1,Number(packet.r)||4)),d,!!packet.c,'',null,true))debris.hit(p,up,0.8)
+     if(breakAt(p,Math.min(11,Math.max(.6,Number(packet.r)||2.5)),d,!!packet.c,'',null,true,packet.c?'beam':'pulse'))debris.hit(p,up,0.75)
    },
+   applyWorldReset,
+   onIncomingDamage:packet=>{
+     if(mode!=='play'||actions.dead)return
+     if(isPointInSafeZone(pos,carrier?.root?.position))return
+     const amount=Number(packet?.amount)
+     if(!Number.isFinite(amount)||amount<=0)return
+     let dir=null
+     if(Array.isArray(packet.dir)&&packet.dir.length===3){
+       dir=new V(Number(packet.dir[0])||0,Number(packet.dir[1])||0,Number(packet.dir[2])||0)
+       if(dir.lengthSq()<1e-6)dir=null;else dir.normalize()
+     }
+     actions.hurt(amount,dir)
+   },
+   onSkinChanged:skinId=>applySkinToHero(hero,skinId,suit),
    onUiChange:snap=>mpUI?.render(snap),
-   onToast:(text,kind)=>mpUI?.showToast(text,kind),
-   onInviteReceived:inv=>mpUI?.showInvite(inv),
-   playInviteCue:()=>{try{sound.init();sound.click()}catch{}}
+   onToast:(text,kind)=>mpUI?.showToast(text,kind)
  })
  mpUI=mountMultiplayerUI({
    controller:mp,
    onEnterGame:()=>{sound.init();sound.click()},
    onCloseModal:()=>{}
  })
+ applySkinToHero(hero,mp.settings.skin,suit)
  by('mpOpenBtn').onclick=()=>{if(mode==='play')pause();mpUI.open(false)}
  if(stepping)mpUI.close()
  setSuit(0,true);menu()
@@ -1389,6 +1547,7 @@ async function launch(){
          deckFight.update(dt,pos)
          if(invasion.active)invasion.update(dt,pos)
        }
+       updateDeathRespawn(dt)
        if(externalFight()!==encounterVisible){
          encounterVisible=!encounterVisible
          document.body.classList.toggle('encounter33',encounterVisible)
@@ -1399,6 +1558,7 @@ async function launch(){
      port.separate(pos,vel)
      scene.userData.classicFlight=mode==='play'&&!invasion.active&&!course.active&&!actions.incidents.active
      pose(dt);cameraFrame(dt)
+     mp?.setSafeZoneState(mode==='play'&&isPointInSafeZone(pos,carrier?.root?.position))
      mp?.tick(dt,camera,mode,time)
      if(mode==='play'){
        actions.render(dt,yaw);if(!actions.dead)activateRift(dt);shoot();gear.draw();course.update(dt,eye(),camera,notify,sound.click);hud(dt);rideInfo()

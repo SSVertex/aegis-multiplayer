@@ -1,7 +1,7 @@
-// Core Multiplayer & LAN session controller.
+// Online-only multiplayer controller (LAN mode removed).
 // Handles unique username locking, automatic disconnect cleanup, reconnection,
-// live LAN roster, invite / accept / reject handshake, state throttling, and
-// remote destruction sync.
+// cosmetic armor skin syncing, Safe Zone status, 5-minute world reset sync,
+// and state/destruction broadcasting with safe Promise guards.
 
 import {
   getClientId,
@@ -9,25 +9,23 @@ import {
   saveMpSettings,
   resetMpSettings,
   validateUsername,
-  normalizeRoomCode,
   nameKey
 } from './storage.js'
 import {
   createSupabaseTransport,
-  createLocalWebSocketTransport,
   createBroadcastChannelTransport
 } from './transports.js'
 import { createRemotePlayersManager } from './remote-players.js'
+import { WORLD_RESET_INTERVAL_SEC } from './safezones.js'
 
-const STATE_SEND_ACTIVE_MS = 50 // 20 Hz while moving/playing
+const STATE_SEND_ACTIVE_MS = 50 // 20 Hz while moving
 const STATE_SEND_IDLE_MS = 450  // ~2.2 Hz heartbeat while idle
 
 export function getBuildConfig() {
   const cfg = typeof __AEGIS_MP_CONFIG__ !== 'undefined' ? __AEGIS_MP_CONFIG__ : {}
   return {
     supabaseUrl: String(cfg.supabaseUrl || '').trim(),
-    supabaseAnonKey: String(cfg.supabaseAnonKey || '').trim(),
-    lanDefaultUrl: String(cfg.lanDefaultUrl || '').trim()
+    supabaseAnonKey: String(cfg.supabaseAnonKey || '').trim()
   }
 }
 
@@ -36,10 +34,11 @@ export function createMultiplayerController({
   labelLayer,
   getLocalState,
   applyRemoteBreak,
+  applyWorldReset,
+  onIncomingDamage,
+  onSkinChanged,
   onUiChange,
-  onToast,
-  onInviteReceived,
-  playInviteCue
+  onToast
 }) {
   const buildCfg = getBuildConfig()
   const clientId = getClientId()
@@ -56,19 +55,18 @@ export function createMultiplayerController({
   let activeTransportKind = null
   let joined = false
   let joining = false
-  let connStatus = 'idle' // 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'error' | 'disconnected'
+  let connStatus = 'idle'
   let connDetail = ''
   let pingMs = 0
   let roster = []
-  let activeSessionRoom = ''
   let lastSendAt = 0
   let lastSentKey = ''
   let lastDestroyKey = ''
   let lastDestroyAt = 0
-  let pendingOutgoingInvite = null
-  let activeIncomingInvite = null
-  let incomingExpireTimer = null
   let remoteBreakDepth = 0
+  let inSafeZone = false
+  let worldResetRemaining = WORLD_RESET_INTERVAL_SEC
+  let lastWarnedReset = 0
 
   function effectiveSupabase() {
     const url = settings.customSupabaseUrl || buildCfg.supabaseUrl
@@ -76,18 +74,8 @@ export function createMultiplayerController({
     return { url, anonKey, configured: Boolean(url && anonKey) }
   }
 
-  function resolveTransportChoice(mode = settings.mode) {
-    const supa = effectiveSupabase()
-    if (mode === 'online') {
-      return supa.configured ? 'supabase' : 'local-tabs'
-    }
-    // LAN mode
-    if (settings.lanTransport === 'supabase') return supa.configured ? 'supabase' : 'local-tabs'
-    if (settings.lanTransport === 'local') return 'local'
-    if (settings.lanTransport === 'local-tabs') return 'local-tabs'
-    // 'auto'
-    if (supa.configured) return 'supabase'
-    return 'local-tabs'
+  function resolveTransportKind() {
+    return effectiveSupabase().configured ? 'supabase' : 'local-tabs'
   }
 
   const callbacks = {
@@ -101,9 +89,7 @@ export function createMultiplayerController({
       notifyUi()
     },
     onRoster(players) {
-      roster = Array.isArray(players)
-        ? players.filter(p => p && p.username)
-        : []
+      roster = Array.isArray(players) ? players.filter(p => p && p.username) : []
       notifyUi()
     },
     onRoomMembers(ids) {
@@ -128,39 +114,24 @@ export function createMultiplayerController({
         remoteBreakDepth--
       }
     },
+    onDamage(packet) {
+      if (!joined || !packet || packet.target !== clientId) return
+      try { onIncomingDamage?.(packet) } catch {}
+    },
+    onDeath(packet) {
+      if (!joined || !packet || packet.id === clientId) return
+      remotes.markEliminated(packet.id)
+      onToast?.((packet.u || 'A pilot') + ' was eliminated.', 'warn')
+      notifyUi()
+    },
+    onWorldReset() {
+      worldResetRemaining = WORLD_RESET_INTERVAL_SEC
+      lastWarnedReset = 0
+      try { applyWorldReset?.(true) } catch {}
+      notifyUi()
+    },
     onPlayerLeft(id) {
       if (id && id !== clientId) remotes.remove(id)
-      notifyUi()
-    },
-    onInvite(payload) {
-      if (!payload || payload.toId !== clientId || payload.fromId === clientId) return
-      if (incomingExpireTimer) clearTimeout(incomingExpireTimer)
-      activeIncomingInvite = {
-        ...payload,
-        expiresAt: Date.now() + 30000
-      }
-      if (settings.inviteSounds) playInviteCue?.()
-      onInviteReceived?.(activeIncomingInvite)
-      incomingExpireTimer = setTimeout(() => {
-        activeIncomingInvite = null
-        incomingExpireTimer = null
-        onInviteReceived?.(null)
-        notifyUi()
-      }, 30000)
-      notifyUi()
-    },
-    onInviteResponse(payload) {
-      if (!payload || payload.toId !== clientId) return
-      if (pendingOutgoingInvite && payload.inviteId !== pendingOutgoingInvite.inviteId) return
-      pendingOutgoingInvite = null
-      if (payload.accepted && payload.sessionRoom) {
-        activeSessionRoom = payload.sessionRoom
-        remotes.clear()
-        transport?.switchSessionRoom(payload.sessionRoom)
-        onToast?.(`${payload.fromName} davetinizi kabul etti! Aynı odaya bağlanıldı.`, 'success')
-      } else {
-        onToast?.(`${payload.fromName} oyun davetinizi reddetti.`, 'warn')
-      }
       notifyUi()
     }
   }
@@ -168,7 +139,7 @@ export function createMultiplayerController({
   function ensureTransport(kind) {
     if (transport && activeTransportKind === kind) return transport
     if (transport) {
-      transport.leave()
+      try { transport.leave() } catch {}
       transport = null
     }
     remotes.clear()
@@ -176,9 +147,6 @@ export function createMultiplayerController({
     if (kind === 'supabase') {
       const { url, anonKey } = effectiveSupabase()
       transport = createSupabaseTransport({ url, anonKey, clientId, callbacks })
-    } else if (kind === 'local') {
-      const serverUrl = settings.lanServerUrl || buildCfg.lanDefaultUrl || 'ws://127.0.0.1:4174/ws'
-      transport = createLocalWebSocketTransport({ serverUrl, clientId, callbacks })
     } else {
       transport = createBroadcastChannelTransport({ clientId, callbacks })
     }
@@ -187,7 +155,7 @@ export function createMultiplayerController({
   }
 
   function notifyUi() {
-    onUiChange?.(getSnapshot())
+    try { onUiChange?.(getSnapshot()) } catch {}
   }
 
   function getSnapshot() {
@@ -196,9 +164,7 @@ export function createMultiplayerController({
       clientId,
       settings: { ...settings },
       supabaseConfigured: supa.configured,
-      usingEnvSupabase: Boolean(buildCfg.supabaseUrl && buildCfg.supabaseAnonKey),
-      transportKind: activeTransportKind || resolveTransportChoice(),
-      transportLabel: transport?.label || '',
+      transportKind: activeTransportKind || resolveTransportKind(),
       joined,
       joining,
       connStatus,
@@ -207,25 +173,22 @@ export function createMultiplayerController({
       roster: roster.slice().sort((a, b) => {
         if (a.id === clientId) return -1
         if (b.id === clientId) return 1
-        return (a.username || '').localeCompare(b.username || '', 'tr')
+        return (a.username || '').localeCompare(b.username || '')
       }),
-      otherPlayersCount: roster.filter(p => p.id !== clientId).length,
       visibleRemotes: remotes.count,
-      activeSessionRoom,
-      pendingOutgoingInvite,
-      activeIncomingInvite
+      inSafeZone,
+      worldResetRemaining
     }
   }
 
   function updateSettings(patch) {
-    settings = {
-      ...settings,
-      ...patch,
-      lanRoomCode: normalizeRoomCode(patch.lanRoomCode ?? settings.lanRoomCode)
-    }
+    settings = { ...settings, ...patch }
     const saved = saveMpSettings(settings)
-    if (joined && typeof patch.suit === 'number') {
-      transport?.updateProfile({ suit: patch.suit })
+    if (Object.prototype.hasOwnProperty.call(patch, 'skin')) {
+      try { onSkinChanged?.(settings.skin) } catch {}
+      if (joined) {
+        try { transport?.updateProfile({ skin: settings.skin }) } catch {}
+      }
     }
     notifyUi()
     return saved
@@ -233,97 +196,82 @@ export function createMultiplayerController({
 
   function resetSettings() {
     settings = resetMpSettings()
+    try { onSkinChanged?.(settings.skin) } catch {}
     notifyUi()
     return settings
   }
 
   async function browseLobby() {
-    const kind = resolveTransportChoice(settings.mode)
-    const t = ensureTransport(kind)
-    if (!t) return
+    const t = ensureTransport(resolveTransportKind())
+    if (!t || typeof t.browseLobby !== 'function') return
     try {
-      await t.browseLobby(settings.mode, normalizeRoomCode(settings.lanRoomCode))
+      await Promise.resolve(t.browseLobby())
     } catch (err) {
       connStatus = 'error'
-      connDetail = err?.message || 'Bağlantı kurulamadı'
+      connDetail = err?.message || 'Unable to reach online service'
       notifyUi()
     }
   }
 
-  async function join(rawUsername, modeOverride) {
-    const mode = modeOverride || settings.mode
+  async function join(rawUsername) {
     const check = validateUsername(rawUsername)
-    if (!check.ok) {
-      return { ok: false, error: check.error }
-    }
+    if (!check.ok) return { ok: false, error: check.error }
     const username = check.value
-    const roomCode = normalizeRoomCode(settings.lanRoomCode)
+    updateSettings({ username })
 
-    updateSettings({ username, mode, lanRoomCode: roomCode })
     joining = true
     connDetail = ''
     notifyUi()
 
     try {
-      const kind = resolveTransportChoice(mode)
+      const kind = resolveTransportKind()
       const t = ensureTransport(kind)
-      if (!t) {
+      if (!t || typeof t.checkAndClaim !== 'function') {
         joining = false
         notifyUi()
-        return { ok: false, error: 'Ağ katmanı başlatılamadı.' }
+        return { ok: false, error: 'Network layer could not initialize.' }
       }
 
-      // Check local cached roster immediately before server roundtrip for instant feedback
-      const localDup = roster.some(p => p.id !== clientId && nameKey(p.username) === nameKey(username))
-      if (localDup) {
+      const dup = roster.some(p => p.id !== clientId && nameKey(p.username) === nameKey(username))
+      if (dup) {
         joining = false
         notifyUi()
-        return { ok: false, error: 'Bu isim kullanılıyor, başka bir isim seçin' }
+        return { ok: false, error: 'That username is already in use. Please choose another.' }
       }
 
       const localState = getLocalState?.() || { suit: 0 }
-      const res = await t.checkAndClaim({
+      const res = await Promise.resolve(t.checkAndClaim({
         username,
-        mode,
-        roomCode,
-        suit: localState.suit ?? 0
-      })
+        suit: localState.suit ?? 0,
+        skin: settings.skin || 'default'
+      }))
 
-      if (!res.ok) {
+      if (!res?.ok) {
         joining = false
         notifyUi()
-        return { ok: false, error: res.error || 'Bu isim kullanılıyor, başka bir isim seçin' }
+        return { ok: false, error: res?.error || 'That username is already in use. Please choose another.' }
       }
 
       joined = true
       joining = false
-      activeSessionRoom = mode === 'online' ? 'aegis-world-online' : `aegis-lan-world-${roomCode}`
       lastSendAt = 0
       lastSentKey = ''
       notifyUi()
-      return { ok: true, username, mode, transportKind: kind }
+      return { ok: true, username, transportKind: kind }
     } catch (err) {
       joining = false
       connStatus = 'error'
-      connDetail = err?.message || 'Bağlantı hatası'
+      connDetail = err?.message || 'Connection failed'
       notifyUi()
-      return { ok: false, error: err?.message || 'Sunucuya bağlanılamadı.' }
+      return { ok: false, error: err?.message || 'Could not connect to server. Retrying...' }
     }
   }
 
   function leave() {
     joined = false
     joining = false
-    activeSessionRoom = ''
-    pendingOutgoingInvite = null
-    if (incomingExpireTimer) {
-      clearTimeout(incomingExpireTimer)
-      incomingExpireTimer = null
-    }
-    activeIncomingInvite = null
-    onInviteReceived?.(null)
     remotes.clear()
-    transport?.leave()
+    try { transport?.leave() } catch {}
     transport = null
     activeTransportKind = null
     roster = []
@@ -332,68 +280,9 @@ export function createMultiplayerController({
     notifyUi()
   }
 
-  function sendInvite(targetPlayer) {
-    if (!targetPlayer || targetPlayer.id === clientId || !transport) return
-    if (!joined) {
-      onToast?.('Davet göndermek için önce bir isimle giriş yapın.', 'warn')
-      return
-    }
-    const inviteId = 'inv_' + Math.random().toString(36).slice(2, 10)
-    const sessionRoom = `aegis-pair-${Math.random().toString(36).slice(2, 8)}-${Date.now().toString(36).slice(-4)}`
-    const payload = {
-      inviteId,
-      fromId: clientId,
-      fromName: settings.username,
-      toId: targetPlayer.id,
-      toName: targetPlayer.username,
-      sessionRoom,
-      ts: Date.now()
-    }
-    pendingOutgoingInvite = payload
-    transport.sendInvite(payload)
-    onToast?.(`${targetPlayer.username} kişisine oyun isteği gönderildi.`, 'info')
-    notifyUi()
-    setTimeout(() => {
-      if (pendingOutgoingInvite?.inviteId === inviteId) {
-        pendingOutgoingInvite = null
-        notifyUi()
-      }
-    }, 30000)
-  }
-
-  function respondToInvite(accepted) {
-    const inv = activeIncomingInvite
-    if (!inv || !transport) return
-    if (incomingExpireTimer) {
-      clearTimeout(incomingExpireTimer)
-      incomingExpireTimer = null
-    }
-    activeIncomingInvite = null
-    onInviteReceived?.(null)
-
-    transport.sendInviteResponse({
-      inviteId: inv.inviteId,
-      fromId: clientId,
-      fromName: settings.username || 'Oyuncu',
-      toId: inv.fromId,
-      accepted: !!accepted,
-      sessionRoom: inv.sessionRoom
-    })
-
-    if (accepted && inv.sessionRoom) {
-      activeSessionRoom = inv.sessionRoom
-      remotes.clear()
-      transport.switchSessionRoom(inv.sessionRoom)
-      onToast?.(`${inv.fromName} ile aynı oturuma bağlanıldı!`, 'success')
-    } else {
-      onToast?.(`${inv.fromName} daveti reddedildi.`, 'info')
-    }
-    notifyUi()
-  }
-
   function emitShot(payload) {
     if (!joined || !transport) return
-    transport.sendShot(payload)
+    try { transport.sendShot(payload) } catch {}
   }
 
   function emitDestroy(point, radius, dir, continuous = false) {
@@ -403,43 +292,105 @@ export function createMultiplayerController({
     if (key === lastDestroyKey && now - lastDestroyAt < 180) return
     lastDestroyKey = key
     lastDestroyAt = now
-    transport.sendDestroy({
-      p: [+point.x.toFixed(2), +point.y.toFixed(2), +point.z.toFixed(2)],
-      r: +Number(radius).toFixed(2),
-      d: dir ? [+dir.x.toFixed(3), +dir.y.toFixed(3), +dir.z.toFixed(3)] : [0, 1, 0],
-      c: !!continuous
-    })
+    try {
+      transport.sendDestroy({
+        p: [+point.x.toFixed(2), +point.y.toFixed(2), +point.z.toFixed(2)],
+        r: +Number(radius).toFixed(2),
+        d: dir ? [+dir.x.toFixed(3), +dir.y.toFixed(3), +dir.z.toFixed(3)] : [0, 1, 0],
+        c: !!continuous
+      })
+    } catch {}
+  }
+
+  function emitDamage(data) {
+    if (!joined || !transport || !data?.target) return
+    try {
+      transport.sendDamage({
+        target: data.target,
+        amount: Number(data.amount) || 0,
+        dir: Array.isArray(data.dir) ? data.dir : [0, -1, 0],
+        kind: data.kind || 'pulse',
+        u: settings.username
+      })
+    } catch {}
+  }
+
+  function emitDeath() {
+    if (!joined || !transport) return
+    try { transport.sendDeath({ u: settings.username }) } catch {}
   }
 
   function syncSuit(suit) {
-    if (joined && transport) transport.updateProfile({ suit })
+    if (joined && transport) {
+      try { transport.updateProfile({ suit, skin: settings.skin }) } catch {}
+    }
+  }
+
+  function setSafeZoneState(active) {
+    const next = !!active
+    if (next === inSafeZone) return
+    inSafeZone = next
+    notifyUi()
+  }
+
+  function tickWorldReset(dt) {
+    const prevSec = Math.ceil(worldResetRemaining)
+    worldResetRemaining = Math.max(0, worldResetRemaining - dt)
+    const nextSec = Math.ceil(worldResetRemaining)
+
+    if (nextSec === 30 && lastWarnedReset !== 30) {
+      lastWarnedReset = 30
+      onToast?.('World reset in 30 seconds.', 'warn')
+    } else if (nextSec === 10 && lastWarnedReset !== 10) {
+      lastWarnedReset = 10
+      onToast?.('World reset in 10 seconds.', 'warn')
+    }
+
+    if (worldResetRemaining <= 0) {
+      worldResetRemaining = WORLD_RESET_INTERVAL_SEC
+      lastWarnedReset = 0
+      try { applyWorldReset?.(false) } catch {}
+      if (joined) {
+        try { transport?.sendWorldReset({ ts: Date.now() }) } catch {}
+      }
+      notifyUi()
+      return
+    }
+
+    if (nextSec !== prevSec) {
+      notifyUi()
+    }
   }
 
   function tick(dt, camera, gameMode, simTime) {
     remotes.update(dt, camera, gameMode, simTime)
+
+    if (gameMode === 'play') {
+      tickWorldReset(dt)
+    }
 
     if (!joined || !transport || gameMode !== 'play') return
     const now = performance.now()
     const s = getLocalState?.()
     if (!s) return
 
-    const key = `${s.p[0].toFixed(2)},${s.p[1].toFixed(2)},${s.p[2].toFixed(2)},${s.y.toFixed(2)},${s.pt.toFixed(2)},${s.suit},${s.fi},${s.ac}`
+    const key = `${s.p[0].toFixed(2)},${s.p[1].toFixed(2)},${s.p[2].toFixed(2)},${s.y.toFixed(2)},${s.pt.toFixed(2)},${s.suit},${s.sk},${s.fi},${s.ac},${s.hp ?? 100}`
     const interval = key === lastSentKey ? STATE_SEND_IDLE_MS : STATE_SEND_ACTIVE_MS
     if (now - lastSendAt < interval) return
     lastSendAt = now
     lastSentKey = key
 
-    transport.sendState({
-      u: settings.username,
-      ...s
-    })
+    try {
+      transport.sendState({
+        u: settings.username,
+        ...s,
+        sk: settings.skin || 'default'
+      })
+    } catch {}
   }
 
-  // Always release username and disconnect cleanly when tab closes or navigates away.
   const handleExit = () => {
-    if (transport) {
-      try { transport.leave() } catch {}
-    }
+    try { transport?.leave() } catch {}
   }
   window.addEventListener('pagehide', handleExit)
   window.addEventListener('beforeunload', handleExit)
@@ -448,17 +399,22 @@ export function createMultiplayerController({
     get clientId() { return clientId },
     get joined() { return joined },
     get settings() { return settings },
+    get inSafeZone() { return inSafeZone },
     getSnapshot,
     updateSettings,
     resetSettings,
     browseLobby,
     join,
     leave,
-    sendInvite,
-    respondToInvite,
     emitShot,
     emitDestroy,
+    emitDamage,
+    emitDeath,
+    remoteRay: (...args) => remotes.ray(...args),
+    remoteTarget: (...args) => remotes.target(...args),
+    remoteSplash: (...args) => remotes.splash(...args),
     syncSuit,
+    setSafeZoneState,
     tick,
     dispose() {
       window.removeEventListener('pagehide', handleExit)

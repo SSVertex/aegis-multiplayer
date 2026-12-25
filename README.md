@@ -4,7 +4,7 @@
 
 <h3 align="center">A destructible city and a pair of rocket boots.</h3>
 
-> **Multiplayer & LAN Fan Mod (TR):** Bu sürüm, orijinal [AEGIS (Mnilax)](https://github.com/Mnilax/aegis) üzerine ticari olmayan **Online Multiplayer**, **LAN'da Oyna (oda + davet sistemi)**, **benzersiz isim kontrolü**, **tarayıcıda kalıcı ayarlar** ve **Vercel** desteği ekler. Kurulum, Supabase SQL/Security Rules, LAN sunucusu (`npm run lan`), GitHub fork ve Vercel deploy adımları için **[MULTIPLAYER_SETUP_TR.md](MULTIPLAYER_SETUP_TR.md)** rehberine bakın.
+> **Online Multiplayer Fan Mod:** Built on [AEGIS by Mnilax](https://github.com/Mnilax/aegis) with non-commercial online multiplayer, unique usernames, cosmetic armor skins (Mark IV–LXXXV, Superior Iron Man, Ultimate Iron Man), Safe Zones, a synchronized 5-minute world reset cycle, fire-mode destruction scaling, saved browser settings, and Vercel deployment support. See **[MULTIPLAYER_SETUP.md](MULTIPLAYER_SETUP.md)** for setup and deployment steps.
 
 <p align="center">
   <a href="src/main.js"><img alt="JavaScript" src="https://img.shields.io/badge/JavaScript-182439?style=flat-square&amp;logo=javascript&amp;logoColor=F7DF1E"></a>

@@ -12,8 +12,7 @@ const template=path=>read(path,'utf8').replace('<!--WORDMARK-->',()=>wordmark).r
 const motors=await build({absWorkingDir,entryPoints:['src/audio24/warm32.js'],bundle:true,format:'iife',platform:'browser',target:'es2022',write:false,minify:true})
 const mpConfig={
  supabaseUrl:process.env.VITE_SUPABASE_URL||process.env.SUPABASE_URL||'',
- supabaseAnonKey:process.env.VITE_SUPABASE_ANON_KEY||process.env.SUPABASE_ANON_KEY||'',
- lanDefaultUrl:process.env.VITE_LAN_WS_URL||process.env.LAN_WS_URL||''
+ supabaseAnonKey:process.env.VITE_SUPABASE_ANON_KEY||process.env.SUPABASE_ANON_KEY||''
 }
 const js=await build({absWorkingDir,entryPoints:['src/main.js'],bundle:true,format:'iife',platform:'browser',target:'es2022',legalComments:'inline',write:false,minify:!test,define:{...embed19(undefined,true),MOTOR_WORKER:JSON.stringify(motors.outputFiles[0].text),DEBUG:JSON.stringify(test),__AEGIS_MP_CONFIG__:JSON.stringify(mpConfig)}})
 const asset=name=>'data:image/jpeg;base64,'+read('src/textures/'+name+'.jpg').toString('base64')

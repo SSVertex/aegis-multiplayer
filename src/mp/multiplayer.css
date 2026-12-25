@@ -1,6 +1,5 @@
-/* AEGIS Multiplayer & LAN Fan Mod UI
- * Matches the original AEGIS obsidian / gold (#ffbd52) / cyan (#89e8ff) aesthetic.
- * Includes crisp Turkish-safe system font fallbacks.
+/* AEGIS Online Multiplayer UI (LAN mode removed).
+ * Includes cosmetic armor skin grid, minimal Shield badge, and 5-min reset countdown.
  */
 
 #mpNameTags {
@@ -46,7 +45,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Entry & Lobby Modal */
+/* Entry Modal */
 #mpOverlay {
   position: fixed;
   inset: 0;
@@ -65,8 +64,8 @@
 }
 
 .mp-card {
-  width: min(560px, 96vw);
-  max-height: min(92vh, 820px);
+  width: min(580px, 96vw);
+  max-height: min(92vh, 840px);
   overflow-y: auto;
   border-radius: 12px;
   border: 1px solid rgba(255, 189, 82, 0.28);
@@ -91,7 +90,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 18px;
+  margin-bottom: 16px;
 }
 
 .mp-brand {
@@ -155,59 +154,6 @@
   height: 18px;
 }
 
-/* Mode Selector Tabs */
-.mp-modes {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  padding: 4px;
-  border-radius: 8px;
-  background: rgba(2, 6, 12, 0.65);
-  border: 1px solid rgba(185, 210, 235, 0.16);
-  margin-bottom: 16px;
-}
-
-.mp-mode-btn {
-  padding: 11px 12px;
-  border-radius: 6px;
-  font: 700 13.5px/1.2 "Segoe UI", system-ui, Arial, sans-serif;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: #9cb2c8;
-  background: transparent;
-  border: 1px solid transparent;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-}
-
-.mp-mode-btn small {
-  font-size: 10.5px;
-  font-weight: 500;
-  text-transform: none;
-  letter-spacing: 0.01em;
-  opacity: 0.78;
-}
-
-.mp-mode-btn:hover {
-  color: #eef6ff;
-  background: rgba(137, 232, 255, 0.07);
-}
-
-.mp-mode-btn.active {
-  color: #140f06;
-  background: linear-gradient(125deg, #ffd780, #ffbd52 70%, #ffa23a);
-  border-color: #ffe09e;
-  box-shadow: 0 4px 18px rgba(255, 189, 82, 0.25);
-}
-
-.mp-mode-btn.active small {
-  color: #2c1e06;
-  opacity: 0.88;
-}
-
-/* Form Elements */
 .mp-field {
   margin-bottom: 14px;
 }
@@ -232,8 +178,7 @@
   color: #7ea0be;
 }
 
-.mp-input,
-.mp-select {
+.mp-input {
   width: 100%;
   padding: 11px 13px;
   border-radius: 7px;
@@ -246,8 +191,7 @@
   user-select: text;
 }
 
-.mp-input:focus,
-.mp-select:focus {
+.mp-input:focus {
   border-color: #ffbd52;
   box-shadow: 0 0 0 3px rgba(255, 189, 82, 0.18);
 }
@@ -257,16 +201,61 @@
   font-weight: 400;
 }
 
-.mp-row-2 {
+/* Cosmetic Armor Skin Picker */
+.mp-skin-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  max-height: 205px;
+  overflow-y: auto;
+  padding-right: 2px;
 }
 
-@media (max-width: 520px) {
-  .mp-row-2 {
+@media (max-width: 480px) {
+  .mp-skin-grid {
     grid-template-columns: 1fr;
   }
+}
+
+.mp-skin-btn {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: rgba(3, 9, 17, 0.65);
+  border: 1px solid rgba(185, 210, 235, 0.18);
+  color: #d4e3f2;
+  font: 600 12.5px/1.2 "Segoe UI", system-ui, Arial, sans-serif;
+  text-align: left;
+}
+
+.mp-skin-btn:hover {
+  border-color: rgba(255, 189, 82, 0.55);
+  color: #fff;
+  background: rgba(255, 189, 82, 0.08);
+}
+
+.mp-skin-btn.active {
+  border-color: #ffbd52;
+  background: rgba(255, 189, 82, 0.18);
+  color: #fff;
+  box-shadow: 0 0 0 1px rgba(255, 189, 82, 0.4);
+}
+
+.mp-skin-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  flex-shrink: 0;
+}
+
+.mp-skin-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mp-error {
@@ -315,100 +304,6 @@
 .mp-status-dot.reconnecting { background: #ffbd52; box-shadow: 0 0 8px #ffbd5288; }
 .mp-status-dot.error { background: #ff5c5c; box-shadow: 0 0 8px #ff5c5c88; }
 
-/* LAN Player List */
-.mp-lan-panel {
-  margin-bottom: 14px;
-  padding: 12px;
-  border-radius: 8px;
-  background: rgba(3, 8, 15, 0.55);
-  border: 1px solid rgba(185, 210, 235, 0.16);
-}
-
-.mp-roster-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  color: #89e8ff;
-  margin-bottom: 8px;
-}
-
-.mp-roster-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 165px;
-  overflow-y: auto;
-}
-
-.mp-roster-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.035);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-.mp-roster-info {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  font-size: 13.5px;
-  font-weight: 600;
-}
-
-.mp-roster-info span.mp-roster-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.mp-roster-badge {
-  font-size: 10px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: rgba(255, 189, 82, 0.18);
-  color: #ffcf7d;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-
-.mp-roster-empty {
-  text-align: center;
-  font-size: 12.5px;
-  color: #7c96b0;
-  padding: 14px 8px;
-}
-
-.mp-invite-btn {
-  padding: 6px 11px;
-  border-radius: 5px;
-  font-size: 12px;
-  font-weight: 700;
-  background: rgba(137, 232, 255, 0.14);
-  border: 1px solid rgba(137, 232, 255, 0.45);
-  color: #b8f1ff;
-  white-space: nowrap;
-}
-
-.mp-invite-btn:hover {
-  background: rgba(137, 232, 255, 0.28);
-  color: #fff;
-}
-
-.mp-invite-btn:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-/* Primary Buttons */
 .mp-cta-row {
   display: flex;
   gap: 10px;
@@ -464,7 +359,7 @@
   color: #fff;
 }
 
-/* Settings Panel inside Modal */
+/* Settings Panel */
 .mp-settings-panel {
   margin-top: 14px;
   padding: 14px;
@@ -525,7 +420,6 @@
   color: #82a3c2;
 }
 
-/* Attribution inside modal */
 .mp-attribution {
   margin-top: 16px;
   padding-top: 12px;
@@ -547,7 +441,7 @@
   border-bottom-color: #fff;
 }
 
-/* Subtle Persistent Footer (Menu & Pause) */
+/* Subtle Persistent Footer */
 #mpFooter {
   position: fixed;
   left: 50%;
@@ -592,16 +486,28 @@ body[data-mode="play"] #mpFooter {
   }
 }
 
-/* In-game compact multiplayer pill */
-#mpHudBadge {
+/* Top-center HUD Strip: Online pill + 5-min reset countdown */
+#mpHudStrip {
   position: fixed;
-  top: 4.5%;
+  top: 4.2%;
   left: 50%;
   transform: translateX(-50%);
   z-index: 4;
   display: flex;
   align-items: center;
   gap: 8px;
+  pointer-events: none;
+}
+
+body:not([data-mode="play"]) #mpHudStrip {
+  display: none !important;
+}
+
+#mpHudBadge,
+#mpResetBadge {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   padding: 5px 12px;
   border-radius: 999px;
   background: rgba(5, 12, 22, 0.72);
@@ -610,12 +516,10 @@ body[data-mode="play"] #mpFooter {
   color: #edf6ff;
   font: 600 11.5px/1 "Segoe UI", system-ui, Arial, sans-serif;
   letter-spacing: 0.06em;
-  pointer-events: none;
   font-variant-numeric: tabular-nums;
 }
 
-#mpHudBadge[hidden],
-body:not([data-mode="play"]) #mpHudBadge {
+#mpHudBadge[hidden] {
   display: none !important;
 }
 
@@ -629,68 +533,53 @@ body:not([data-mode="play"]) #mpHudBadge {
   font-size: 10.5px;
 }
 
-/* Incoming LAN Invite Notification */
-#mpInviteToast {
-  position: fixed;
-  top: 22px;
-  right: 22px;
-  z-index: 30;
-  width: min(350px, 92vw);
-  padding: 15px 16px;
-  border-radius: 10px;
-  background: linear-gradient(155deg, rgba(16, 26, 40, 0.97), rgba(7, 13, 22, 0.98));
-  border: 1px solid rgba(255, 189, 82, 0.55);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.7);
-  color: #fff;
-  font-family: "Segoe UI", system-ui, Arial, sans-serif;
-  pointer-events: auto;
+#mpResetBadge svg {
+  width: 13px;
+  height: 13px;
+  stroke: #89e8ff;
 }
 
-#mpInviteToast[hidden] {
+#mpResetBadge.soon {
+  border-color: rgba(255, 189, 82, 0.65);
+  color: #ffe3a8;
+}
+
+#mpResetBadge.soon svg {
+  stroke: #ffbd52;
+}
+
+/* Minimal Shield Status Card (when inside a Safe Zone) */
+#mpShieldCard {
+  position: fixed;
+  left: 3.5%;
+  top: 10.5%;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(8, 22, 30, 0.78);
+  border: 1px solid rgba(90, 228, 255, 0.48);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45), 0 0 14px rgba(90, 228, 255, 0.16);
+  backdrop-filter: blur(6px);
+  color: #bdf4ff;
+  font: 700 11px/1 "Segoe UI", system-ui, Arial, sans-serif;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+#mpShieldCard[hidden],
+body:not([data-mode="play"]) #mpShieldCard {
   display: none !important;
 }
 
-.mp-invite-text {
-  font-size: 13.5px;
-  line-height: 1.45;
-  margin-bottom: 12px;
-}
-
-.mp-invite-text strong {
-  color: #ffbd52;
-}
-
-.mp-invite-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-.mp-btn-accept {
-  padding: 9px 10px;
-  border-radius: 6px;
-  font-size: 12.5px;
-  font-weight: 800;
-  color: #0b1910;
-  background: #42e695;
-}
-
-.mp-btn-accept:hover {
-  filter: brightness(1.08);
-}
-
-.mp-btn-reject {
-  padding: 9px 10px;
-  border-radius: 6px;
-  font-size: 12.5px;
-  font-weight: 700;
-  color: #ffd0d0;
-  background: rgba(255, 82, 82, 0.16);
-  border: 1px solid rgba(255, 98, 98, 0.45);
-}
-
-.mp-btn-reject:hover {
-  background: rgba(255, 82, 82, 0.28);
+#mpShieldCard svg {
+  width: 15px;
+  height: 15px;
+  stroke: #5ae4ff;
+  fill: rgba(90, 228, 255, 0.14);
 }
 
 /* Ephemeral Toast Notifications */
@@ -721,7 +610,7 @@ body:not([data-mode="play"]) #mpHudBadge {
 .mp-toast.success { border-color: rgba(66, 230, 149, 0.65); color: #ccffe6; }
 .mp-toast.warn { border-color: rgba(255, 189, 82, 0.65); color: #ffe7b8; }
 
-/* Header & Pause Menu Trigger Button */
+/* Header Trigger Button */
 #mpOpenBtn {
   width: auto !important;
   padding: 0 12px !important;
@@ -748,7 +637,7 @@ body:not([data-mode="play"]) #mpHudBadge {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mp-nametag, .mp-primary-btn, .mp-mode-btn, .mp-icon-btn {
+  .mp-nametag, .mp-primary-btn, .mp-skin-btn, .mp-icon-btn {
     transition: none !important;
   }
 }
