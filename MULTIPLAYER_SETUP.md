@@ -8,7 +8,7 @@
 - **Online Multiplayer:** Real-time player sync via Supabase Realtime (with automatic local multi-tab fallback when Supabase credentials are not configured).
 - **Unique Pilot Names:** Duplicate usernames are rejected; names are released automatically on sign-out, tab close, or disconnect.
 - **Name Tag Rule:** Only other pilots' name tags are displayed above their suits — your own name is never shown on your screen.
-- **Cosmetic Armor Skins (No Stat Changes):** Mark IV, Mark VI, Mark VII, Mark XLII, Mark XLVI, Mark L, Mark LXXXV, Superior Iron Man, and Ultimate Iron Man palettes, synced across multiplayer.
+- **Cosmetic Armor Skins (No Stat Changes):** Default suit, Mark XLII, and Grey palettes, synced across multiplayer.
 - **5-Minute World Reset:** Synchronized 300-second countdown resets world damage/debris back to initial state without disconnecting or moving players.
 - **Safe Zones & PvP Damage:** Outside Safe Zones, players can damage each other and the environment. Inside Safe Zones, all player damage and environment destruction are blocked in both directions, displaying a minimal shield badge. A defeated pilot respawns after a short delay at a random grounded spawn point with brief spawn protection.
 - **Fire-Mode Scaling & Balanced Destruction:** Damage and crater radius scale by firing mode (single pulse, twin beam, rotary burst, explosive orb, shock wave, dive slam, heavy fracture), suppressing excessive ground shattering.
