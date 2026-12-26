@@ -1026,7 +1026,7 @@ export function createCity(scene) {
   // Intact models stay instanced. Only damaged fixtures own an editable index.
   const exposed=new Set()
   // Stages keep both the surviving geometry and the walk / ray proxies.
-  const resistance={district:76,news:44,shelter:62,bench:42,hydrant:38,bin:39,bollard:37}
+  const resistance={district:50,news:28,shelter:40,bench:27,hydrant:24,bin:25,bollard:24}
   function fracture(obj,stage){
     obj.fullHeight??=obj.h
     obj.originalY??=obj.y

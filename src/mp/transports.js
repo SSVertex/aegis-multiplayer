@@ -89,6 +89,7 @@ export function createSupabaseTransport({ url, anonKey, clientId, callbacks }) {
           else if (event === 'destroy') callbacks.onDestroy?.(payload)
           else if (event === 'damage') callbacks.onDamage?.(payload)
           else if (event === 'death') callbacks.onDeath?.(payload)
+          else if (event === 'ability') callbacks.onAbility?.(payload)
           else if (event === 'world_reset') callbacks.onWorldReset?.(payload)
           else if (event === 'leave') callbacks.onPlayerLeft?.(payload.id)
         }
@@ -157,6 +158,9 @@ export function createSupabaseTransport({ url, anonKey, clientId, callbacks }) {
     },
     sendDeath(data) {
       worldChannel?.broadcast('death', { ...data, id: clientId })
+    },
+    sendAbility(data) {
+      worldChannel?.broadcast('ability', { ...data, id: clientId })
     },
     sendWorldReset(data) {
       worldChannel?.broadcast('world_reset', { ...data, id: clientId })
@@ -239,6 +243,9 @@ export function createBroadcastChannelTransport({ clientId, callbacks }) {
         case 'death':
           callbacks.onDeath?.(msg.data)
           break
+        case 'ability':
+          callbacks.onAbility?.(msg.data)
+          break
         case 'world_reset':
           callbacks.onWorldReset?.(msg.data)
           break
@@ -316,6 +323,9 @@ export function createBroadcastChannelTransport({ clientId, callbacks }) {
     },
     sendDeath(data) {
       channel?.postMessage({ type: 'death', id: clientId, data: { ...data, id: clientId } })
+    },
+    sendAbility(data) {
+      channel?.postMessage({ type: 'ability', id: clientId, data: { ...data, id: clientId } })
     },
     sendWorldReset(data) {
       channel?.postMessage({ type: 'world_reset', id: clientId, data: { ...data, id: clientId } })

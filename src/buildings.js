@@ -2021,8 +2021,8 @@ export function createBuildings(scene,lots) {
       // A deep, wide breach shears through the loaded floor band.
       // Keep the material above the opening for the fall instead of
       // vaporising an entire hotel or a quarter of a tall tower.
-      const shear=!pulse&&t.floors>=5&&radius>=16&&y>0&&y<t.top-4
-        &&radius>=.46*min(t.w,t.d)&&Math.hypot(x-t.x,z-t.z)<radius*.63;
+      const shear=!pulse&&t.floors>=5&&radius>=13&&y>0&&y<t.top-4
+        &&radius>=.42*min(t.w,t.d)&&Math.hypot(x-t.x,z-t.z)<radius*.63;
       const extent=shear?min(5.8,radius*.26):vertical;
       if(band!==extent){
         band=extent;
@@ -2040,8 +2040,8 @@ export function createBuildings(scene,lots) {
       let lost=0,bays=0;
       const intact=t.shapes.filter(p=>!p.gone)
       for(const p of intact)if(!p.gone&&hitProp(p)) {
-        const mass=({Pier:215,Vault:390,Fin:132,Mast:127,Apron:166,plant:104,crown:78,
-          vent:47,cistern:82,spire:54,canopy:53,wall:48,deck:54})[p.kind]??58
+        const mass=({Pier:150,Vault:270,Fin:92,Mast:89,Apron:116,plant:73,crown:55,
+          vent:33,cistern:57,spire:38,canopy:37,wall:34,deck:38})[p.kind]??40
         p.stress=(p.stress||0)+radius*radius
         if(p.stress<mass){
           dust.scatter(point,min(4,radius),dir,5);removed++

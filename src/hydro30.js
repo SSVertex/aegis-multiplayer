@@ -20,7 +20,7 @@ export function works(scene){
     bays.push(bay)
     for(let j=0;j<5;j++){
       const y=.5+11*j,w=24-j*3
-      const add=section(damX,y,z,w,11,12,114,'dam')
+      const add=section(damX,y,z,w,11,12,78,'dam')
       bay.push(blocks.at(-1))
       add(0,0,0,w-.06,10.94,11.93,i%2?stone:0x8c928e)
       for(const sign of [-1,1]){
@@ -33,7 +33,7 @@ export function works(scene){
         for(let l=0;l<9;l++)add(-w/2-.56,l*.79-3.1,0,.25,.25,7.2,rail,1)
       }
     }
-    const add=section(damX,51.25,z,16,2.5,12,68,'deck')
+    const add=section(damX,51.25,z,16,2.5,12,48,'deck')
     bay.push(blocks.at(-1))
     add(0,0,0,16,2.5,11.98,rail)
     for(const s of [-1,1]){
@@ -51,21 +51,21 @@ export function works(scene){
   const pool=new T.Mesh(new T.PlaneGeometry(300,216),new T.MeshStandardMaterial({color:0x186181,roughness:.31,metalness:.38}))
   pool.rotation.x=-Math.PI/2;pool.position.set(1014,46,center);scene.add(pool)
   for(const s of [-1,1]){
-    const a=section(1004,21,center+s*115,332,62,14,Infinity,'rim')
+    const a=section(1004,21,center+s*115,332,62,14,340,'rim')
     a(0,0,0,332,62,14,wall);a(0,31.2,0,331,.5,13,rail)
   }
-  section(1170,21,center,12,62,216,Infinity,'rim')(0,0,0,12,62,216,wall)
+  section(1170,21,center,12,62,216,340,'rim')(0,0,0,12,62,216,wall)
   // Two covered city roads. The shoulders clear both carriageways.
   for(const [x,z] of [[312,456],[-416,-560]]){
     for(let i=-3;i<=3;i++){
       const q=z+8*i
-      const roof=section(x,6.69,q,19,1.14,8,68,'tunnel')
+      const roof=section(x,6.69,q,19,1.14,8,48,'tunnel')
       roof(0,0,0,19,1.14,7.99,wall)
       roof(0,.61,0,17,.14,7.9,rail,2)
       for(const s of [-1,1]){
         roof(4.2*s,-.6,0,.3,.1,6.96,0xffe6bc,1)
         if(abs(i)===3)roof(s*4.25,0,Math.sign(i)*4.05,3.8,.47,.12,0x3cbda2,1)
-        const a=section(x+9*s,3.06,q,.95,6.12,8,58,'tunnel')
+        const a=section(x+9*s,3.06,q,.95,6.12,8,40,'tunnel')
         a(0,0,0,.92,6.12,7.97,stone)
         a(-s*.5,-1.16,0,.13,.51,8,blue,2)
         a(-s*.48,-2.61,0,.28,.9,8,rail)
@@ -100,7 +100,7 @@ export function works(scene){
   function damage(p,r){
     let n=0
     for(const b of blocks){
-      if(b.stage===3||!isFinite(b.limit)||b.box.distanceToPoint(p)>r+.35)continue
+      if(b.stage===3||b.box.distanceToPoint(p)>r+.35)continue
       b.load+=r*r;n++
       detach(b,min(3,Math.floor(b.load*3/b.limit)))
     }

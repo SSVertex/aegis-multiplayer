@@ -1,7 +1,7 @@
 // Online multiplayer entry modal, cosmetic armor skin selector, Safe Zone card,
 // 5-minute world reset countdown HUD pill, and attribution footer (100% English).
 
-import { ARMOR_SKINS } from './skins.js'
+import { ARMOR_SKINS, getSkinById, ARMOR_ABILITY_KEY_LABEL } from './skins.js'
 import { formatCountdown } from './safezones.js'
 
 const ATTRIBUTION_URL = 'https://github.com/Mnilax/aegis'
@@ -37,9 +37,12 @@ export function mountMultiplayerUI({ controller, onEnterGame, onCloseModal }) {
   }
 
   const skinButtonsHtml = ARMOR_SKINS.map(s => `
-    <button type="button" class="mp-skin-btn" data-skin-id="${esc(s.id)}" title="${esc(s.label)} (cosmetic only)">
+    <button type="button" class="mp-skin-btn" data-skin-id="${esc(s.id)}" title="${esc(s.label)}${s.ability ? ` — [${ARMOR_ABILITY_KEY_LABEL}] ${esc(s.ability.label)} (${s.ability.cooldown}s cooldown)` : ' (cosmetic only)'}">
       <span class="mp-skin-swatch" style="background:linear-gradient(135deg, ${esc(s.swatch)} 55%, ${esc(s.accent)} 100%)"></span>
-      <span class="mp-skin-name">${esc(s.label)}</span>
+      <span class="mp-skin-text">
+        <span class="mp-skin-name">${esc(s.label)}</span>
+        <small class="mp-skin-ability">${s.ability ? `[${ARMOR_ABILITY_KEY_LABEL}] ${esc(s.ability.label)} · ${s.ability.cooldown}s` : 'Cosmetic only'}</small>
+      </span>
     </button>
   `).join('')
 
@@ -107,11 +110,12 @@ export function mountMultiplayerUI({ controller, onEnterGame, onCloseModal }) {
           <div class="mp-field">
             <div class="mp-label">
               <span>Armor Skin</span>
-              <span class="mp-hint">Cosmetic only · same stats</span>
+              <span class="mp-hint">Same stats · special abilities on patterned skins</span>
             </div>
             <div class="mp-skin-grid" id="mpSkinGrid" role="radiogroup" aria-label="Armor skins">
               ${skinButtonsHtml}
             </div>
+            <div class="mp-ability-info" id="mpAbilityInfo" aria-live="polite"></div>
           </div>
 
           <div class="mp-error" id="mpErrorBox" hidden role="alert"></div>
@@ -218,6 +222,19 @@ export function mountMultiplayerUI({ controller, onEnterGame, onCloseModal }) {
       btn.classList.toggle('active', active)
       btn.setAttribute('aria-checked', String(active))
     })
+    const abilityInfo = by('mpAbilityInfo')
+    if (abilityInfo) {
+      const skin = getSkinById(s.skin || 'default')
+      const ab = skin.ability
+      if (ab) {
+        abilityInfo.innerHTML =
+          `<b>${esc(skin.label)}</b> · <kbd>${esc(ARMOR_ABILITY_KEY_LABEL)}</kbd> ${esc(ab.label)} ` +
+          `<small>${ab.cooldown}s cooldown</small><br><small>${esc(ab.description)}</small>`
+      } else {
+        abilityInfo.innerHTML =
+          `<b>${esc(skin.label)}</b> <small>Cosmetic only · no special ability</small>`
+      }
+    }
   }
 
   function render(snap) {

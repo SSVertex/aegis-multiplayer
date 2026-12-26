@@ -10,6 +10,16 @@ const STATIC_SAFE_ZONES = [
 
 const CARRIER_DECK_RADIUS = 50
 
+// Shared definitions for the ground rings. The same radii drive the damage
+// and shield checks in isPointInSafeZone.
+export function getStaticSafeZones() {
+  return STATIC_SAFE_ZONES.map(z => ({ ...z }))
+}
+
+export function getCarrierDeckRadius() {
+  return CARRIER_DECK_RADIUS
+}
+
 export function isPointInSafeZone(point, carrierPos = null) {
   if (!point) return false
   const px = point.x ?? point[0]

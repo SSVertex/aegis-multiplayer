@@ -148,7 +148,7 @@ export function makePier(scene){
       if(key==='market'||key==='gate'||key==='tower'){
         for(const f of hits){
           f.load=(f.load||0)+r*r
-          const mass=key==='tower'?165:key==='gate'?98:90
+          const mass=key==='tower'?140:key==='gate'?84:80
           const stage=f.load>=mass?3:f.load>=mass*.688?2:f.load>=mass*.322?1:0
           if(stage<=(f.phase||0))continue
           f.phase=stage
@@ -160,7 +160,7 @@ export function makePier(scene){
         }
         continue
       }
-      const strength=key==='coaster'?215:126
+      const strength=key==='coaster'?180:108
       const before=wear.get(key)||0,after=before+r*r
       wear.set(key,after)
       if(after<strength){

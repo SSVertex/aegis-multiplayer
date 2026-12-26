@@ -244,6 +244,35 @@ export function createRemotePlayersManager({ scene, localClientId, labelLayer, g
     shotFX.push({ kind: 'beam', mesh, age: 0, maxAge: kind === 'beam' ? 0.14 : 0.18 })
   }
 
+  function spawnAbility(packet) {
+    if (!packet || packet.id === localClientId) return
+    const color = Number.isInteger(packet.color) ? packet.color : 0x89e8ff
+    if (!Array.isArray(packet.from)) return
+    if (packet.kind === 'arc' && Array.isArray(packet.to)) {
+      spawnShot({ id: packet.id, kind: 'beam', from: packet.from, to: packet.to, color })
+    }
+    const from = new V(packet.from[0], packet.from[1], packet.from[2])
+    if (!Number.isFinite(from.x) || !Number.isFinite(from.y) || !Number.isFinite(from.z)) return
+    const radius = Number(packet.radius) ||
+      (packet.kind === 'shield' ? 4.5 : packet.kind === 'dash' || packet.kind === 'overdrive' ? 3.2 : 8)
+    const rings = packet.kind === 'nova' || packet.kind === 'emp' ? 2 : 1
+    for (let i = 0; i < rings; i++) {
+      const mat = new T.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.78 - i * 0.22,
+        side: T.DoubleSide,
+        depthWrite: false,
+        blending: T.AdditiveBlending
+      })
+      const mesh = new T.Mesh(ringGeo, mat)
+      mesh.position.copy(from)
+      mesh.scale.setScalar(0.6 + i * 0.35)
+      scene.add(mesh)
+      shotFX.push({ kind: 'ring', mesh, age: -i * 0.07, maxAge: 0.58 + i * 0.08, radius: radius * (1 - i * 0.18) })
+    }
+  }
+
   function markEliminated(id) {
     const r = remotes.get(id)
     if (!r) return
@@ -471,6 +500,7 @@ export function createRemotePlayersManager({ scene, localClientId, labelLayer, g
     pruneMembers,
     update,
     markEliminated,
+    spawnAbility,
     ray,
     target,
     splash,

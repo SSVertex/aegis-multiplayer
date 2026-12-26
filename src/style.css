@@ -114,6 +114,14 @@ body.overview .picker{left:50%}
  .equip :is(#fieldSkill,#tetherSkill) svg{color:#82e8fe}
 .equip>div.hot{background:linear-gradient(#1b86a6df,#095877da);color:#e5feff;border-color:var(--cyan)}
 .equip>div.hot svg{color:inherit}
+#abilityBadge{position:absolute;top:calc(4.5% + 46px);left:3.5%;display:flex;align-items:center;gap:8px;padding:5px 11px 5px 8px;border-radius:4px;background:linear-gradient(180deg,#07132699,#081020dd);border-left:2px solid var(--cyan);letter-spacing:.08em;font-size:12px}
+#abilityBadge[hidden],body:not([data-mode=play]) #abilityBadge{display:none}
+#abilityBadge kbd{font:700 11px Type,Arial,sans-serif;padding:2px 6px;border-radius:3px;border:1px solid #ffffff66;background:#0d2136cc;color:#d9f3ff}
+#abilityBadge div{display:flex;flex-direction:column;gap:2px}
+#abilityBadge span{font-weight:700;color:#eaf8ff;text-transform:uppercase}
+#abilityBadge small{font-size:10px;letter-spacing:.1em;color:#8fe8ff}
+#abilityBadge.cooling{border-left-color:#ffbd52}
+#abilityBadge.cooling small{color:#ffcf7d}
 #reticle{position:absolute;inset:50% auto auto 50%;width:24px;height:24px;transform:translate(-50%,-50%);border:1.5px solid #ffffffd0;border-top-color:transparent;border-bottom-color:transparent;border-radius:50%;filter:drop-shadow(0 1px 2px #071125)}
 #reticle i{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:4px;height:4px;background:white;border-radius:50%}
 #status,#hints{position:absolute;left:50%;transform:translateX(-50%);text-align:center}

@@ -36,6 +36,7 @@ export function createMultiplayerController({
   applyRemoteBreak,
   applyWorldReset,
   onIncomingDamage,
+  onAbility,
   onSkinChanged,
   onUiChange,
   onToast
@@ -65,7 +66,16 @@ export function createMultiplayerController({
   let lastDestroyAt = 0
   let remoteBreakDepth = 0
   let inSafeZone = false
-  let worldResetRemaining = WORLD_RESET_INTERVAL_SEC
+  const resetPeriodMs = WORLD_RESET_INTERVAL_SEC * 1000
+  const resetClock = (now = Date.now()) => {
+    const cycle = Math.floor(now / resetPeriodMs)
+    return { cycle, remaining: (resetPeriodMs - (now % resetPeriodMs)) / 1000 }
+  }
+  const initialClock = resetClock()
+  let worldCycle = initialClock.cycle
+  let worldResetRemaining = initialClock.remaining
+  let lastResetCycle = initialClock.cycle
+  let lastResetSecond = -1
   let lastWarnedReset = 0
 
   function effectiveSupabase() {
@@ -107,6 +117,7 @@ export function createMultiplayerController({
     onDestroy(packet) {
       if (!joined || !settings.syncDestruction) return
       if (!Array.isArray(packet?.p)) return
+      if (Number.isInteger(packet?.w) && packet.w !== lastResetCycle) return
       remoteBreakDepth++
       try {
         applyRemoteBreak?.(packet)
@@ -124,9 +135,19 @@ export function createMultiplayerController({
       onToast?.((packet.u || 'A pilot') + ' was eliminated.', 'warn')
       notifyUi()
     },
-    onWorldReset() {
-      worldResetRemaining = WORLD_RESET_INTERVAL_SEC
+    onAbility(packet) {
+      if (!joined || !packet || packet.id === clientId) return
+      remotes.spawnAbility(packet)
+      try { onAbility?.(packet) } catch {}
+    },
+    onWorldReset(packet) {
+      const now = Date.now()
+      const ts = Number(packet?.ts) || now
+      const cycle = Number.isInteger(packet?.cycle) ? packet.cycle : Math.floor(ts / resetPeriodMs)
+      if (!Number.isFinite(cycle) || cycle <= lastResetCycle) return
+      lastResetCycle = cycle
       lastWarnedReset = 0
+      worldResetRemaining = Math.max(0, (cycle + 1) * resetPeriodMs - now) / 1000
       try { applyWorldReset?.(true) } catch {}
       notifyUi()
     },
@@ -297,7 +318,8 @@ export function createMultiplayerController({
         p: [+point.x.toFixed(2), +point.y.toFixed(2), +point.z.toFixed(2)],
         r: +Number(radius).toFixed(2),
         d: dir ? [+dir.x.toFixed(3), +dir.y.toFixed(3), +dir.z.toFixed(3)] : [0, 1, 0],
-        c: !!continuous
+        c: !!continuous,
+        w: lastResetCycle
       })
     } catch {}
   }
@@ -320,6 +342,11 @@ export function createMultiplayerController({
     try { transport.sendDeath({ u: settings.username }) } catch {}
   }
 
+  function emitAbility(data) {
+    if (!joined || !transport || !data) return
+    try { transport.sendAbility({ ...data, u: settings.username }) } catch {}
+  }
+
   function syncSuit(suit) {
     if (joined && transport) {
       try { transport.updateProfile({ suit, skin: settings.skin }) } catch {}
@@ -333,10 +360,27 @@ export function createMultiplayerController({
     notifyUi()
   }
 
-  function tickWorldReset(dt) {
-    const prevSec = Math.ceil(worldResetRemaining)
-    worldResetRemaining = Math.max(0, worldResetRemaining - dt)
+  // One deterministic cycle anchored to UTC time. Every client derives the
+  // same countdown and resets on the same 300 s boundary.
+  function tickWorldReset() {
+    const now = Date.now()
+    const clock = resetClock(now)
+    worldResetRemaining = clock.remaining
     const nextSec = Math.ceil(worldResetRemaining)
+    if (clock.cycle !== worldCycle) {
+      worldCycle = clock.cycle
+      if (clock.cycle > lastResetCycle) {
+        lastResetCycle = clock.cycle
+        lastWarnedReset = 0
+        try { applyWorldReset?.(false) } catch {}
+        if (joined) {
+          try { transport?.sendWorldReset({ ts: now, cycle: clock.cycle }) } catch {}
+        }
+        notifyUi()
+      }
+      lastResetSecond = nextSec
+      return
+    }
 
     if (nextSec === 30 && lastWarnedReset !== 30) {
       lastWarnedReset = 30
@@ -346,18 +390,8 @@ export function createMultiplayerController({
       onToast?.('World reset in 10 seconds.', 'warn')
     }
 
-    if (worldResetRemaining <= 0) {
-      worldResetRemaining = WORLD_RESET_INTERVAL_SEC
-      lastWarnedReset = 0
-      try { applyWorldReset?.(false) } catch {}
-      if (joined) {
-        try { transport?.sendWorldReset({ ts: Date.now() }) } catch {}
-      }
-      notifyUi()
-      return
-    }
-
-    if (nextSec !== prevSec) {
+    if (nextSec !== lastResetSecond) {
+      lastResetSecond = nextSec
       notifyUi()
     }
   }
@@ -365,11 +399,11 @@ export function createMultiplayerController({
   function tick(dt, camera, gameMode, simTime) {
     remotes.update(dt, camera, gameMode, simTime)
 
-    if (gameMode === 'play') {
-      tickWorldReset(dt)
+    if (gameMode === 'play' || gameMode === 'pause') {
+      tickWorldReset()
     }
 
-    if (!joined || !transport || gameMode !== 'play') return
+    if (!joined || !transport || (gameMode !== 'play' && gameMode !== 'pause')) return
     const now = performance.now()
     const s = getLocalState?.()
     if (!s) return
@@ -410,6 +444,7 @@ export function createMultiplayerController({
     emitDestroy,
     emitDamage,
     emitDeath,
+    emitAbility,
     remoteRay: (...args) => remotes.ray(...args),
     remoteTarget: (...args) => remotes.target(...args),
     remoteSplash: (...args) => remotes.splash(...args),
