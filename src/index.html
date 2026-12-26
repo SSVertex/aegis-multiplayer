@@ -96,6 +96,10 @@
 <div id="hud">
  <div class="suitinfo"><svg aria-hidden="true"><use href="#i-wing"/></svg><span id="suitHud"></span><small id="stance"></small></div>
  <div id="abilityBadge" hidden aria-live="polite"><kbd>8</kbd><div><span id="abilityName"></span><small id="abilityState">Ready</small></div></div>
+ <div id="mpHealth" aria-label="Health">
+  <div class="mp-health-head"><span>HEALTH</span><b><span id="mpHealthValue">100</span></b></div>
+  <div class="mp-health-track"><div id="mpHealthFill"></div></div>
+ </div>
  <div id="race"></div><div id="marker"></div>
  <div id="reticle"><i></i></div>
  <div id="bottom">
@@ -127,6 +131,20 @@
 <section id="ko" role="dialog" aria-modal="true" aria-labelledby="koTitle">
  <div><h2 id="koTitle">Armor offline</h2><p>Press <kbd>R</kbd> to restart the encounter.</p>
  <div class="actions"><button id="retry"><span>Retry patrol</span><svg aria-hidden="true"><use href="#i-restore"/></svg><svg aria-hidden="true"><use href="#i-chev"/></svg></button></div>
+ </div>
+</section>
+<section id="deathScreen" hidden role="dialog" aria-modal="true" aria-labelledby="deathTitle">
+ <div class="death-panel">
+  <div class="death-scan" aria-hidden="true"></div>
+  <span class="death-kicker">Pilot signal lost</span>
+  <h2 id="deathTitle">Armor Offline</h2>
+  <p>Respawning on a safe rooftop</p>
+  <div class="death-countdown" aria-live="polite">
+   <span class="death-ring" aria-hidden="true"></span>
+   <b id="deathCount">5</b>
+  </div>
+  <div class="death-bar-track"><div id="deathBar"></div></div>
+  <small>Stay ready. Spawn protection activates on respawn.</small>
  </div>
 </section>
 <dialog id="guide" hidden aria-labelledby="helpTitle">

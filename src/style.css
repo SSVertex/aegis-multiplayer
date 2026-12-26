@@ -122,6 +122,36 @@ body.overview .picker{left:50%}
 #abilityBadge small{font-size:10px;letter-spacing:.1em;color:#8fe8ff}
 #abilityBadge.cooling{border-left-color:#ffbd52}
 #abilityBadge.cooling small{color:#ffcf7d}
+#mpHealth{position:absolute;top:calc(4% + 34px);right:3.5%;width:clamp(150px,14vw,230px);padding:8px 12px 10px;border-radius:5px;background:linear-gradient(180deg,#071326b8,#081020e0);border-right:2px solid #89e8ff;box-shadow:0 4px 18px #02081055;letter-spacing:.12em;text-transform:uppercase;font-size:11px;pointer-events:none}
+.mp-health-head{display:flex;justify-content:space-between;align-items:baseline;color:#bfe6f8}
+.mp-health-head b{font:800 16px/1 Display,sans-serif;color:#eef9ff;font-variant-numeric:tabular-nums}
+.mp-health-track{height:7px;margin-top:6px;background:#061b32a8;transform:skew(-18deg);overflow:hidden;box-shadow:0 0 5px #08162766}
+#mpHealthFill{height:100%;width:100%;transform-origin:left;background:linear-gradient(90deg,#ffbd52,#ffe6a8);box-shadow:0 0 10px #ffae3080;transition:background .2s}
+#mpHealth.low{border-right-color:#ff5a5a}
+#mpHealth.low #mpHealthFill{background:linear-gradient(90deg,#ff3d3d,#ff8a6a);box-shadow:0 0 10px #ff3d3d99}
+
+/* PvP respawn death screen */
+#deathScreen{position:fixed;inset:0;z-index:7;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 42%,#2a0a12c8,#030711f2 62%);backdrop-filter:blur(7px);text-align:center;color:#f4f9ff;pointer-events:none;animation:deathFade .35s ease-out both}
+#deathScreen[hidden],body:not([data-mode=play]) #deathScreen{display:none!important}
+body.death-screen #ko{display:none!important}
+.death-panel{position:relative;padding:38px clamp(28px,6vw,74px) 34px;border-radius:14px;border:1px solid #ff5a5a55;border-top:3px solid #ff5a5a;background:linear-gradient(160deg,#0d1422f2,#050910fa);box-shadow:0 30px 90px #000000a8,0 0 60px #ff2d2d22;overflow:hidden;animation:deathRise .5s cubic-bezier(.16,.84,.32,1) both}
+.death-scan{position:absolute;inset:0;background:linear-gradient(180deg,transparent,#ff5a5a12 48%,transparent);background-size:100% 240%;animation:deathScan 2.6s linear infinite;pointer-events:none}
+.death-kicker{font:700 11px/1 Type,Arial,sans-serif;letter-spacing:.34em;text-transform:uppercase;color:#ff8a86}
+#deathScreen h2{margin:12px 0 6px;font:800 clamp(38px,7.5vh,84px)/1 Display,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#fff;text-shadow:0 0 26px #ff464688}
+#deathScreen p{margin:0;font:600 13px/1.4 Type,Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#c9dcec}
+.death-countdown{position:relative;width:96px;height:96px;margin:22px auto 18px;display:grid;place-items:center}
+.death-ring{position:absolute;inset:0;border-radius:50%;border:2px solid #ffffff1f;border-top-color:#ff5a5a;border-right-color:#ffbd52;animation:deathSpin 1.1s linear infinite}
+#deathCount{font:800 46px/1 Display,sans-serif;color:#fff;font-variant-numeric:tabular-nums;text-shadow:0 0 18px #ff5a5aaa}
+#deathCount.tick{animation:deathTick .42s ease-out}
+.death-bar-track{width:min(280px,64vw);height:5px;margin:0 auto 14px;background:#ffffff14;border-radius:99px;overflow:hidden}
+#deathBar{height:100%;width:100%;transform-origin:left;background:linear-gradient(90deg,#ff5a5a,#ffbd52);box-shadow:0 0 10px #ff5a5a66}
+#deathScreen small{font:600 10.5px/1.4 Type,Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#8fa4b8}
+@keyframes deathFade{from{opacity:0}to{opacity:1}}
+@keyframes deathRise{from{opacity:0;transform:translateY(16px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes deathScan{from{background-position:0 -120%}to{background-position:0 120%}}
+@keyframes deathSpin{to{transform:rotate(360deg)}}
+@keyframes deathTick{0%{transform:scale(1.5);opacity:.35}100%{transform:scale(1);opacity:1}}
+@media(prefers-reduced-motion:reduce){#deathScreen,.death-panel,.death-ring,.death-scan{animation:none!important}}
 #reticle{position:absolute;inset:50% auto auto 50%;width:24px;height:24px;transform:translate(-50%,-50%);border:1.5px solid #ffffffd0;border-top-color:transparent;border-bottom-color:transparent;border-radius:50%;filter:drop-shadow(0 1px 2px #071125)}
 #reticle i{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:4px;height:4px;background:white;border-radius:50%}
 #status,#hints{position:absolute;left:50%;transform:translateX(-50%);text-align:center}

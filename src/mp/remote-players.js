@@ -51,10 +51,23 @@ export function createRemotePlayersManager({ scene, localClientId, labelLayer, g
     return '#' + (suits[suitIdx]?.color ?? 0x89e8ff).toString(16).padStart(6, '0')
   }
 
-  function makeLabel(username, suitIdx, skinId) {
+  function paintPvp(r) {
+    const on = r.pvp !== false
+    r.label.pvp.className = 'mp-nametag-pvp ' + (on ? 'on' : 'off')
+    r.label.pvpText.textContent = on ? 'PVP ON' : 'PVP OFF'
+  }
+
+  function makeLabel(username, suitIdx, skinId, pvp = true) {
     const el = document.createElement('div')
     el.className = 'mp-nametag'
     el.hidden = true
+    const pvpBadge = document.createElement('span')
+    pvpBadge.className = 'mp-nametag-pvp'
+    const pvpDot = document.createElement('i')
+    pvpDot.className = 'mp-pvp-dot'
+    const pvpText = document.createElement('span')
+    pvpText.className = 'mp-pvp-text'
+    pvpBadge.append(pvpDot, pvpText)
     const dot = document.createElement('i')
     dot.className = 'mp-nametag-dot'
     dot.style.background = dotColorFor(suitIdx, skinId)
@@ -63,18 +76,22 @@ export function createRemotePlayersManager({ scene, localClientId, labelLayer, g
     name.textContent = username
     const dist = document.createElement('small')
     dist.className = 'mp-nametag-dist'
-    el.append(dot, name, dist)
+    el.append(pvpBadge, dot, name, dist)
     labelLayer.appendChild(el)
-    return { el, dot, name, dist }
+    return { el, dot, name, dist, pvp: pvpBadge, pvpText }
   }
 
-  function ensureRemote(id, username, suit = 0, skin = 'default') {
+  function ensureRemote(id, username, suit = 0, skin = 'default', pvp = true) {
     if (!id || id === localClientId) return null
     let r = remotes.get(id)
     if (r) {
       if (username && r.username !== username) {
         r.username = username
         r.label.name.textContent = username
+      }
+      if (pvp !== r.pvp) {
+        r.pvp = pvp
+        paintPvp(r)
       }
       return r
     }
@@ -103,7 +120,8 @@ export function createRemotePlayersManager({ scene, localClientId, labelLayer, g
       skin,
       hero,
       marker,
-      label: makeLabel(username || 'Pilot', suit, skin),
+      label: makeLabel(username || 'Pilot', suit, skin, pvp),
+      pvp: pvp !== false,
       hasState: false,
       lastPacketAt: performance.now(),
       lastRecvClock: Date.now(),
@@ -130,6 +148,7 @@ export function createRemotePlayersManager({ scene, localClientId, labelLayer, g
       hp: 100,
       eliminated: false
     }
+    paintPvp(r)
     remotes.set(id, r)
     return r
   }
@@ -138,8 +157,13 @@ export function createRemotePlayersManager({ scene, localClientId, labelLayer, g
     if (!packet?.id || packet.id === localClientId) return
     const nextSuit = Number.isInteger(packet.suit) && suits[packet.suit] ? packet.suit : 0
     const nextSkin = typeof packet.sk === 'string' ? packet.sk : 'default'
-    const r = ensureRemote(packet.id, packet.u || packet.username, nextSuit, nextSkin)
+    const nextPvp = packet.pvp === undefined ? true : !!packet.pvp
+    const r = ensureRemote(packet.id, packet.u || packet.username, nextSuit, nextSkin, nextPvp)
     if (!r) return
+    if (r.pvp !== nextPvp) {
+      r.pvp = nextPvp
+      paintPvp(r)
+    }
 
     const now = performance.now()
     const [x, y, z] = Array.isArray(packet.p) ? packet.p : [0, 80, 320]
@@ -273,6 +297,20 @@ export function createRemotePlayersManager({ scene, localClientId, labelLayer, g
     }
   }
 
+  function applyRoster(list) {
+    if (!Array.isArray(list)) return
+    for (const p of list) {
+      if (!p?.id || p.id === localClientId) continue
+      const r = remotes.get(p.id)
+      if (!r) continue
+      const next = p.pvp !== false && p.pvp !== 0
+      if (next !== r.pvp) {
+        r.pvp = next
+        paintPvp(r)
+      }
+    }
+  }
+
   function markEliminated(id) {
     const r = remotes.get(id)
     if (!r) return
@@ -288,7 +326,7 @@ export function createRemotePlayersManager({ scene, localClientId, labelLayer, g
     const d = tmpDir.copy(dir).normalize()
     let hit = null
     for (const [id, rp] of remotes.entries()) {
-      if (!rp.hasState || rp.eliminated || rp.hp <= 0) continue
+      if (!rp.hasState || rp.eliminated || rp.hp <= 0 || rp.pvp === false) continue
       for (const [h, rad] of REMOTE_SPHERES) {
         tmpCenter.copy(rp.pos)
         tmpCenter.y += h
@@ -317,7 +355,7 @@ export function createRemotePlayersManager({ scene, localClientId, labelLayer, g
     let best = null
     let score = -Infinity
     for (const rp of remotes.values()) {
-      if (!rp.hasState || rp.eliminated || rp.hp <= 0) continue
+      if (!rp.hasState || rp.eliminated || rp.hp <= 0 || rp.pvp === false) continue
       tmpCenter.copy(rp.pos)
       tmpCenter.y += 1.08
       tmpOff.copy(tmpCenter).sub(origin)
@@ -337,7 +375,7 @@ export function createRemotePlayersManager({ scene, localClientId, labelLayer, g
     const hits = []
     if (!center || !(radius > 0)) return hits
     for (const [id, rp] of remotes.entries()) {
-      if (!rp.hasState || rp.eliminated || rp.hp <= 0) continue
+      if (!rp.hasState || rp.eliminated || rp.hp <= 0 || rp.pvp === false) continue
       tmpCenter.copy(rp.pos)
       tmpCenter.y += 1.08
       if (tmpCenter.distanceTo(center) <= radius + 0.72) {
@@ -494,6 +532,7 @@ export function createRemotePlayersManager({ scene, localClientId, labelLayer, g
 
   return {
     applyState,
+    applyRoster,
     spawnShot,
     remove,
     clear,

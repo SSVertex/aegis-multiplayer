@@ -2462,5 +2462,16 @@ export function createBuildings(scene,lots) {
     if(!face||face.id!==hit.id||face.moving||face.normal.dot(hit.normal)<.96)return false;
     return traces.scuff(face,speed);
   }
-  return {ray,damage,update,reset,dispose,scuff,stats,get backlog(){return {surfaces:surfaces.size,pending:pending.size,detail:detailing.size}},hardware:hardware.stats,get damagedArea(){return stats.area}};
+  // Roof footprints of buildings that have never been damaged. Used for PvP respawns.
+  function intactRoofs(){
+    const out=[];
+    for(const t of towers){
+      if(t.grid||t.breaks||isDeck(t))continue;
+      const b=t.layers[t.layers.length-1]?.b;
+      if(!b||Math.abs(b[4]-t.top)>0.01)continue;
+      out.push({id:t.id,x:(b[0]+b[3])*.5,z:(b[2]+b[5])*.5,y:b[4],x0:b[0],z0:b[2],x1:b[3],z1:b[5]});
+    }
+    return out;
+  }
+  return {ray,damage,update,reset,dispose,scuff,stats,intactRoofs,get backlog(){return {surfaces:surfaces.size,pending:pending.size,detail:detailing.size}},hardware:hardware.stats,get damagedArea(){return stats.area}};
 }

@@ -41,8 +41,6 @@ import {pilotActions} from './pilot-actions.js'
 import {createMultiplayerController} from './mp/controller.js'
 import {mountMultiplayerUI} from './mp/ui.js'
 import {applySkinToHero,getSkinById} from './mp/skins.js'
-import {isPointInSafeZone,isActionBlockedBySafeZone} from './mp/safezones.js'
-import {createSafeZoneRings} from './mp/safezone-rings.js'
 async function launch(){
  const model=readOptions()
  const [view]=await Promise.all([makeView(canvas,model.video),prepare19()])
@@ -120,20 +118,17 @@ async function launch(){
  const externalFight=()=>!!(deckFight?.active||invasion?.active&&!invasion.won)
  function dealRemoteHit(hit,amount,dir,type='pulse',point=null){
    const target=hit?.targetId
-   const at=point??hit?.point
    if(!target||!mp||!(amount>0)||actions?.dead)return 0
-   if(isActionBlockedBySafeZone(pos,at,carrier?.root?.position))return 0
+   if(mp.settings?.pvp===false)return 0
    const loss=Math.max(1,Math.round(amount))
    mp.emitDamage({target,amount:loss,dir:dir?[dir.x,dir.y,dir.z]:[0,-1,0],kind:type})
    return loss
  }
  function dealRemoteArea(center,radius,amount,dir,type='pulse'){
-   if(!mp||!center||!(radius>0)||!(amount>0)||actions?.dead)return 0
-   if(isPointInSafeZone(pos,carrier?.root?.position)||isPointInSafeZone(center,carrier?.root?.position))return 0
+   if(!mp||mp.settings?.pvp===false||!center||!(radius>0)||!(amount>0)||actions?.dead)return 0
    const hits=mp.remoteSplash?.(center,radius)??[]
    let total=0
    for(const t of hits){
-     if(isPointInSafeZone(t.point,carrier?.root?.position))continue
      const loss=Math.max(1,Math.round(amount))
      mp.emitDamage({target:t.id,amount:loss,dir:dir?[dir.x,dir.y,dir.z]:[0,-1,0],kind:type})
      total+=loss
@@ -148,7 +143,6 @@ async function launch(){
     return best
   },
   allowPlayerDamage:()=>true,
-  inSafeZone:()=>isPointInSafeZone(pos,carrier?.root?.position),
   playerHit:(hit,amount,dir,type,point)=>dealRemoteHit(hit,amount,dir,type,point),
   playerArea:(point,radius,amount,dir,type)=>dealRemoteArea(point,radius,amount,dir,type),
   externalTarget:(from,dir,len,cone)=>{
@@ -288,9 +282,6 @@ async function launch(){
  }
  const projectiles=arcs(scene,actions.aimTrace,(hit,axis,scale)=>{
    const target=hit.point,n=hit.normal??up
-   if(isActionBlockedBySafeZone(pos,target,carrier?.root?.position)){
-     fx.hit(target,n,.45);return
-   }
    fx.wave(target,5.5);fx.hit(target,n,1.15);fx.flash(target,0xffac41,1.35,.105)
    actions.incidents.area(target,5.2,48*scale,axis,'pulse')
    dealRemoteArea(target,5.2,48*scale,axis,'pulse')
@@ -311,7 +302,6 @@ async function launch(){
    },
    impact:(p,r,d)=>{debris.hit(p,up,2);if(p.distanceToSquared(pos)<640**2)sound.impact(true)},
    spark:(p,s)=>fx.flash(p,0xff9638,s,.15)})
- const safeZoneRings=createSafeZoneRings({scene,trace,carrier})
  deckFight=deck33(scene,carrier,{notify,dead:()=>actions.dead,
    hurt:(n,from,d)=>actions.hurt(n,d??pos.clone().sub(from).normalize()),
    sound:name=>sound.combat(name),spark:(p,c)=>fx.flash(p,c,1,.1)})
@@ -336,7 +326,6 @@ async function launch(){
    invasion:{damage:1.0,radius:4.5,terrainFactor:.4}
  }
  function breakAt(p,r,d,continuous=false,source='',contact=null,fromRemote=false,fireMode='pulse'){
-   if(isActionBlockedBySafeZone(fromRemote?null:pos,p,carrier?.root?.position))return 0
    const profile=FIRE_MODE_PROFILE[source==='invasion'?'invasion':fireMode]||FIRE_MODE_PROFILE.pulse
    const scaledR=Math.min(11,Math.max(.6,r*Math.min(1.35,profile.damage)))
    if(!fromRemote)mp?.emitDestroy(p,scaledR,d,continuous)
@@ -375,7 +364,7 @@ async function launch(){
  function reset(jump=true,patrol=actions.incidents.active,invade=invasion.active){
    if(invasion.active)invasion.reset()
    encounterVisible=false;document.body.classList.remove('encounter33')
-   deathPending=false;respawnTimer=0
+   deathPending=false;respawnTimer=0;hideDeathScreen()
    stats.flush()
    projectiles.clear();actions.reset();gear.clear(true);clearMotion()
    power=1;lockedOut=false;shotDelay=shockCD=ruptureCD=0;rupture=null;abilityCooldown=0
@@ -391,47 +380,95 @@ async function launch(){
    if(lighting==null&&view.dusk&&!launchAssist)view.sunset(false)
    stats.anchor();view.shadow()
  }
- const SPAWN_PROTECTION_SEC=2.5,RESPAWN_DELAY_SEC=2
- let deathPending=false,respawnTimer=0
+ const SPAWN_PROTECTION_SEC=2.5,RESPAWN_DELAY_SEC=5
+ let deathPending=false,respawnTimer=0,deathShown=false,healthShown=100
+ const deathScreen=by('deathScreen'),deathCount=by('deathCount'),deathBar=by('deathBar')
  const RESPAWN_ANCHORS=[[0,320],[-208,-987],[-156,150],[320,180],[-360,80],[260,-120],[-300,-260],[420,-420],[-420,-520],[520,-760],[-120,-980],[640,160],[-640,-240]]
  function snapToGround(x,z){
    if(!Number.isFinite(x)||!Number.isFinite(z))return null
    const hit=trace(new V(x,90,z),down,190,.45,true)
-   if(!hit?.point||!(hit.normal?.y>.68))return null
+   if(!hit?.point||!(hit.normal?.y>.85))return null
    if(hit.point.y>18)return null
    if(land.ground.isWater?.(hit.point.x,hit.point.z))return null
    const clearance=trace(new V(hit.point.x,hit.point.y+.45,hit.point.z),up,3,.3,false,false,true)
    if(clearance&&clearance.distance<1.35)return null
    return new V(hit.point.x,hit.point.y+.021,hit.point.z)
  }
- function findRespawnPoint(){
-   if(Math.random()<.3){
-     const floor=deckFloor()
-     if(floor)return new V(floor.x,floor.y+.018,floor.z)
+ function roofSpawnPoint(origin){
+   const roofs=blocks.intactRoofs?.()??[]
+   roofs.sort((a,b)=>((a.x-origin.x)**2+(a.z-origin.z)**2)-((b.x-origin.x)**2+(b.z-origin.z)**2))
+   for(const r of roofs){
+     const w=r.x1-r.x0,d=r.z1-r.z0
+     const pts=[[0,0],[-.32,-.32],[.32,-.32],[-.32,.32],[.32,.32],[0,-.36],[0,.36],[-.36,0],[.36,0]]
+     for(const [ox,oz] of pts){
+       const px=r.x+ox*w,pz=r.z+oz*d
+       if(px<r.x0+.7||px>r.x1-.7||pz<r.z0+.7||pz>r.z1-.7)continue
+       const hit=trace(new V(px,r.y+26,pz),down,60,.35,false,false,true)
+       if(!hit?.point||!(hit.normal?.y>.9))continue
+       if(Math.abs(hit.point.y-r.y)>.7)continue
+       if(land.ground.isWater?.(px,pz))continue
+       const clearance=trace(new V(px,r.y+.06,pz),up,2.4,.35,false,false,true)
+       if(clearance&&clearance.distance<1.6)continue
+       return new V(px,r.y+.021,pz)
+     }
    }
-   const anchors=RESPAWN_ANCHORS.slice()
-   for(let i=anchors.length-1;i>0;i--){
-     const j=Math.floor(Math.random()*(i+1))
-     ;[anchors[i],anchors[j]]=[anchors[j],anchors[i]]
+   return null
+ }
+ function groundSpawnPoint(origin){
+   const spots=RESPAWN_ANCHORS.slice()
+   const radii=[8,18,32,50,75,105,140,180,225,280,340,410,490,580,680]
+   for(const r of radii)for(let i=0;i<16;i++){
+     const a=i/16*Math.PI*2
+     spots.push([origin.x+Math.cos(a)*r,origin.z+Math.sin(a)*r])
    }
-   for(let i=0;i<28;i++){
-     let x,z
-     if(i<18){x=(Math.random()*2-1)*760;z=-1120+Math.random()*1900}
-     else{const a=anchors[i-18];if(!a)break;x=a[0];z=a[1]}
+   spots.sort((a,b)=>((a[0]-origin.x)**2+(a[1]-origin.z)**2)-((b[0]-origin.x)**2+(b[1]-origin.z)**2))
+   for(const [x,z] of spots){
+     if(Math.abs(x)>890||z>890||z< -1305)continue
      const p=snapToGround(x,z)
-     if(p)return p
+     if(p&&!land.ground.isWater?.(p.x,p.z))return p
    }
+   return null
+ }
+ function findRespawnPoint(origin=pos){
+   const roof=roofSpawnPoint(origin)
+   if(roof)return roof
+   const ground=groundSpawnPoint(origin)
+   if(ground)return ground
    return snapToGround(0,320)??new V(0,.021,320)
  }
+ function hideDeathScreen(){
+   deathShown=false
+   if(deathScreen)deathScreen.hidden=true
+   document.body.classList.remove('death-screen')
+ }
+ function showDeathScreen(){
+   if(!deathScreen)return
+   deathScreen.hidden=false
+   deathShown=true
+   document.body.classList.add('death-screen')
+ }
+ function updateDeathScreen(){
+   if(!deathScreen||!deathShown)return
+   const n=Math.max(1,Math.ceil(respawnTimer))
+   if(deathCount){
+     const label=String(n)
+     if(deathCount.textContent!==label){
+       deathCount.textContent=label
+       deathCount.classList.remove('tick');void deathCount.offsetWidth;deathCount.classList.add('tick')
+     }
+   }
+   if(deathBar)deathBar.style.transform='scaleX('+clamp(respawnTimer/RESPAWN_DELAY_SEC,0,1)+')'
+ }
  function respawnPlayer(){
-   const point=findRespawnPoint()
+   const point=findRespawnPoint(pos)||new V(0,.021,320)
    pos.copy(point);vel.set(0,0,0)
    yaw=Math.random()*Math.PI*2;pitch=0;turn=0;bank=0;boost=0
    flying=false;landed=true;diving=false
    preload=deckLoad=0;clearKeys();gear.clear()
    actions.reset();actions.protect?.(SPAWN_PROTECTION_SEC)
    heading.copy(direction(yaw,pitch));lateral.set(Math.cos(yaw),0,-Math.sin(yaw))
-   deathPending=false;respawnTimer=0
+   deathPending=false;respawnTimer=0;healthShown=100
+   hideDeathScreen()
    stats.anchor();view.shadow()
    notify('Respawned   /   Spawn shield active',2)
    mpUI?.showToast?.('Respawned with spawn protection.','success')
@@ -439,17 +476,19 @@ async function launch(){
  }
  function updateDeathRespawn(dt){
    if(!actions.dead){
-     if(deathPending){deathPending=false;respawnTimer=0}
+     if(deathPending){deathPending=false;respawnTimer=0;hideDeathScreen()}
      return
    }
    if(!deathPending){
      deathPending=true;respawnTimer=RESPAWN_DELAY_SEC
      vel.setScalar(0);flying=false;landed=true;diving=false
+     showDeathScreen()
      mp?.emitDeath?.()
-     mpUI?.showToast?.('Armor offline. Respawning...','warn')
+     mpUI?.showToast?.('Armor offline. Respawning in 5 seconds.','warn')
      notify('Armor offline   /   Respawning',RESPAWN_DELAY_SEC)
    }
-   respawnTimer-=dt
+   respawnTimer=Math.max(0,respawnTimer-dt)
+   updateDeathScreen()
    if(respawnTimer<=0)respawnPlayer()
  }
  function checkPad(){
@@ -793,7 +832,7 @@ async function launch(){
    if(k==='KeyQ'&&shockCD<=0&&actions.startAction('shock')){
      const center=eye(),r=FIRE_MODE_PROFILE.shock.radius*kit.damage
      if(breakAt(center,r,up.clone(),false,'',null,false,'shock'))debris.hit(center,up,1.15,true)
-     if(actions.incidents.active&&!isPointInSafeZone(center,carrier?.root?.position))actions.incidents.area(center,r,48*kit.damage,up,'shock')
+     if(actions.incidents.active)actions.incidents.area(center,r,48*kit.damage,up,'shock')
      dealRemoteArea(center,r,48*kit.damage,up,'shock')
      fx.wave(center,r);sound.impact(true)
      mp?.emitShot({kind:'shock',from:[center.x,center.y,center.z],radius:r,color:kit.color})
@@ -1023,7 +1062,7 @@ async function launch(){
      const p=eye(),r=FIRE_MODE_PROFILE.slam.radius*kit.damage
      if(breakAt(p,r,down.clone(),false,'',null,false,'slam'))debris.hit(p,up,1.45,true)
      actions.startAction('slam')
-     if(actions.incidents.active&&!isPointInSafeZone(p,carrier?.root?.position))actions.incidents.area(p,r,82*kit.damage,down,'slam')
+     if(actions.incidents.active)actions.incidents.area(p,r,82*kit.damage,down,'slam')
      dealRemoteArea(p,r,82*kit.damage,down,'slam')
      fx.wave(p,r);fx.hit(p,up,1.6);sound.impact(true)
      mp?.emitShot({kind:'slam',from:[p.x,p.y,p.z],radius:r,color:kit.color})
@@ -1299,18 +1338,16 @@ async function launch(){
      fx.hit(target,r.hit.normal,2.1);fx.wave(target,11)
      debris.hit(target,r.hit.normal,1.35,true)
      alarm(target,42)
-     if(r.hit.building&&!isActionBlockedBySafeZone(pos,target,carrier?.root?.position))city.gust(target,18)
+     if(r.hit.building)city.gust(target,18)
      shake=.15;glare=.44;sound.impact(true)
      mp?.emitShot({kind:'shock',from:[target.x,target.y,target.z],radius:11,color:0xffbd63})
-     if(actions.incidents.active&&!isActionBlockedBySafeZone(pos,target,carrier?.root?.position))actions.incidents.area(target,10,115*kit.damage,r.dir,'fracture')
+     if(actions.incidents.active)actions.incidents.area(target,10,115*kit.damage,r.dir,'fracture')
      dealRemoteArea(target,10,115*kit.damage,r.dir,'fracture')
      if(!r.hit.building){breakAt(target,FIRE_MODE_PROFILE.fracture.radius*kit.damage,r.dir,false,'',null,false,'fracture');rupture=null;return}
    }
    if(r.age>=.31+r.stage*.11){
-     if(!isActionBlockedBySafeZone(pos,r.hit.point,carrier?.root?.position)){
-       const removed=blocks.damage(r.hit.point,4+r.stage*3.6,r.dir,r.hit,true)
-       if(removed){view.shadow();hitCount+=removed;shake=Math.max(shake,.05)}
-     }
+     const removed=blocks.damage(r.hit.point,4+r.stage*3.6,r.dir,r.hit,true)
+     if(removed){view.shadow();hitCount+=removed;shake=Math.max(shake,.05)}
      if(++r.stage>=5)rupture=null
    }
  }
@@ -1355,9 +1392,7 @@ async function launch(){
    const fprofile=FIRE_MODE_PROFILE[fmode]
    const shotDamage=(rotary?9:twin?44:laser?11:24)*fprofile.damage*kit.damage
    if(hit?.enemy){
-     if(!isActionBlockedBySafeZone(pos,target,carrier?.root?.position)){
-       actions.incidents.damage(hit.enemy,shotDamage,d,laser?'beam':'pulse',target)
-     }
+     actions.incidents.damage(hit.enemy,shotDamage,d,laser?'beam':'pulse',target)
      fx.hit(target,hit.normal,.24);fx.flash(target,kit.color,1.05,.072);sound.combat('hit')
      shake=Math.max(shake,laser?.009:.044)
    }else if(hit?.player){
@@ -1386,7 +1421,6 @@ async function launch(){
    const fwd=heading.clone()
    if(fwd.lengthSq()<1e-6)fwd.copy(direction(yaw,pitch))
    fwd.normalize()
-   const safeActor=isPointInSafeZone(pos,carrier?.root?.position)
    const dmgScale=Math.max(.6,kit?.damage??1)
    let to=null
    if(ab.kind==='shield'){
@@ -1409,24 +1443,20 @@ async function launch(){
      sound.shot(true,0,origin.distanceTo(target))
      shake=Math.max(shake,.11);glare=Math.max(glare,.34)
      const dmg=(ab.damage??40)*dmgScale
-     const blocked=isActionBlockedBySafeZone(pos,target,carrier?.root?.position)
-     if(hit&&!blocked){
+     if(hit){
        if(breakAt(target,4.4,fwd,false,'',hit,false,'pulse'))debris.hit(target,hit.normal??up,1.05)
        if(actions.incidents.active)actions.incidents.area(target,4.4,dmg,fwd,'beam')
      }
-     if(!safeActor&&!blocked)dealRemoteArea(target,4.4,dmg,fwd,'beam')
+     dealRemoteArea(target,4.4,dmg,fwd,'beam')
    }else{
      const radius=ab.radius??10
      const dmg=(ab.damage??30)*dmgScale
      fx.wave(origin,radius);fx.flash(origin,ab.color,2.6,.3);fx.wash(pos,ab.color,.9,false)
      sound.impact(true)
      shake=Math.max(shake,.2);glare=Math.max(glare,.48)
-     const blocked=safeActor||isActionBlockedBySafeZone(pos,origin,carrier?.root?.position)
-     if(!blocked){
-       if(breakAt(origin,radius,up.clone(),false,'',null,false,'shock'))debris.hit(origin,up,1.15,true)
-       if(actions.incidents.active)actions.incidents.area(origin,radius,dmg,up,'shock')
-       dealRemoteArea(origin,radius,dmg,up,'shock')
-     }
+     if(breakAt(origin,radius,up.clone(),false,'',null,false,'shock'))debris.hit(origin,up,1.15,true)
+     if(actions.incidents.active)actions.incidents.area(origin,radius,dmg,up,'shock')
+     dealRemoteArea(origin,radius,dmg,up,'shock')
    }
    mp?.emitAbility({skinId:skin.id,ability:ab.id,kind:ab.kind,from:[+origin.x.toFixed(2),+origin.y.toFixed(2),+origin.z.toFixed(2)],to,color:ab.color,radius:ab.radius||0})
    notify(ab.label+' activated',1.3)
@@ -1459,6 +1489,16 @@ async function launch(){
        setText(by('abilityState'),abilityCooldown>0?abilityCooldown.toFixed(1)+'s':'Ready')
        badge.classList.toggle('cooling',abilityCooldown>0)
      }
+   }
+   const st=actions.stats()
+   healthShown+=(st.hp-healthShown)*(1-Math.exp(-dt*7))
+   if(Math.abs(st.hp-healthShown)<.05)healthShown=st.hp
+   const hpFill=by('mpHealthFill'),hpValue=by('mpHealthValue'),hpBox=by('mpHealth')
+   if(hpFill){
+     hpFill.style.transform='scaleX('+clamp(healthShown/100,0,1)+')'
+     const label=String(Math.max(0,Math.ceil(st.hp)))
+     if(hpValue.textContent!==label)hpValue.textContent=label
+     hpBox.classList.toggle('low',st.hp<=30)
    }
    scene.userData.speedLines=boost*boost;by('flash').style.opacity=glare
    by('reticle').style.opacity=String((1-plantView)*(1-orbit)*(1-tracking*(1-Math.max(aim,fire))))
@@ -1519,7 +1559,8 @@ async function launch(){
    applyWorldReset,
    onIncomingDamage:packet=>{
      if(mode!=='play'||actions.dead)return
-     if(isPointInSafeZone(pos,carrier?.root?.position))return
+     if(mp?.settings?.pvp===false)return
+     if(packet?.pvp===0||packet?.pvp===false)return
      const amount=Number(packet?.amount)
      if(!Number.isFinite(amount)||amount<=0)return
      let dir=null
@@ -1566,7 +1607,6 @@ async function launch(){
  function frame(stamp){
    const raw=Math.max(.0001,(stamp-prev)*.001);prev=stamp
    pad.poll(raw)
-   safeZoneRings.update()
    drawMeter(raw)
    if(!stepping&&mode==='play'&&model.video.adaptive&&!document.hidden){
      since+=Math.min(.1,raw);frameCount++
@@ -1638,7 +1678,6 @@ async function launch(){
      port.separate(pos,vel)
      scene.userData.classicFlight=active&&!invasion.active&&!course.active&&!actions.incidents.active
      pose(dt);cameraFrame(dt)
-     mp?.setSafeZoneState(active&&isPointInSafeZone(pos,carrier?.root?.position))
      mp?.tick(dt,camera,mode,time)
      if(active){
        actions.render(dt,yaw);if(!actions.dead)activateRift(dt);shoot();gear.draw();course.update(dt,eye(),camera,notify,sound.click);hud(dt);rideInfo()

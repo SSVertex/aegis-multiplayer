@@ -4,7 +4,7 @@
 
 <h3 align="center">A destructible city and a pair of rocket boots.</h3>
 
-> **Online Multiplayer Fan Mod:** Built on [AEGIS by Mnilax](https://github.com/Mnilax/aegis) with non-commercial online multiplayer, unique usernames, armor skins (Default, Mark XLII, Grey, plus patterned skins with synced `[8]` special abilities), visible green Safe Zones, a synchronized 5-minute UTC world reset cycle, PvP damage & grounded respawn, balanced destruction, non-freezing online ESC menu, saved browser settings, and Vercel deployment support.
+> **Online Multiplayer Fan Mod:** Built on [AEGIS by Mnilax](https://github.com/Mnilax/aegis) with non-commercial online multiplayer, unique usernames, armor skins (Default, Mark XLII, Grey, plus patterned skins with synced `[8]` special abilities), a per-player PVP ON / OFF toggle, a top-right health bar, a synchronized 5-minute UTC world reset cycle, PvP damage with a 5-second animated respawn on intact building roofs, balanced destruction, non-freezing online ESC menu, saved browser settings, and Vercel deployment support.
 >
 > **[Play Online Multiplayer ↗](https://aegis-multiplayer.vercel.app)** &nbsp; · &nbsp; See **[MULTIPLAYER_SETUP.md](MULTIPLAYER_SETUP.md)** for setup and deployment steps.
 

@@ -47,7 +47,7 @@ export const ARMOR_SKINS = [
       radius: 12,
       damage: 34,
       color: 0x22f0ff,
-      description: 'Discharges a 12 m EMP ring. Damages targets and structures outside Safe Zones.'
+      description: 'Discharges a 12 m EMP ring. Damages targets and structures.'
     }
   },
   {
@@ -99,7 +99,7 @@ export const ARMOR_SKINS = [
       range: 70,
       damage: 42,
       color: 0xff5a2a,
-      description: 'Fires a focused thermal arc up to 70 m. Damages targets and structures outside Safe Zones.'
+      description: 'Fires a focused thermal arc up to 70 m. Damages targets and structures.'
     }
   },
   {
@@ -117,7 +117,7 @@ export const ARMOR_SKINS = [
       radius: 15,
       damage: 40,
       color: 0xffb02e,
-      description: 'Releases a 15 m solar nova. Damages targets and structures outside Safe Zones.'
+      description: 'Releases a 15 m solar nova. Damages targets and structures.'
     }
   },
   {
@@ -135,7 +135,7 @@ export const ARMOR_SKINS = [
       radius: 10,
       damage: 28,
       color: 0xa060ff,
-      description: 'Sends a 10 m hex pulse. Damages targets and structures outside Safe Zones.'
+      description: 'Sends a 10 m hex pulse. Damages targets and structures.'
     }
   },
   {

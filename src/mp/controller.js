@@ -1,6 +1,6 @@
 // Online-only multiplayer controller (LAN mode removed).
 // Handles unique username locking, automatic disconnect cleanup, reconnection,
-// cosmetic armor skin syncing, Safe Zone status, 5-minute world reset sync,
+// cosmetic armor skin syncing, PvP opt-in state, 5-minute world reset sync,
 // and state/destruction broadcasting with safe Promise guards.
 
 import {
@@ -16,7 +16,7 @@ import {
   createBroadcastChannelTransport
 } from './transports.js'
 import { createRemotePlayersManager } from './remote-players.js'
-import { WORLD_RESET_INTERVAL_SEC } from './safezones.js'
+import { WORLD_RESET_INTERVAL_SEC } from './world-reset.js'
 
 const STATE_SEND_ACTIVE_MS = 50 // 20 Hz while moving
 const STATE_SEND_IDLE_MS = 450  // ~2.2 Hz heartbeat while idle
@@ -65,7 +65,6 @@ export function createMultiplayerController({
   let lastDestroyKey = ''
   let lastDestroyAt = 0
   let remoteBreakDepth = 0
-  let inSafeZone = false
   const resetPeriodMs = WORLD_RESET_INTERVAL_SEC * 1000
   const resetClock = (now = Date.now()) => {
     const cycle = Math.floor(now / resetPeriodMs)
@@ -100,6 +99,7 @@ export function createMultiplayerController({
     },
     onRoster(players) {
       roster = Array.isArray(players) ? players.filter(p => p && p.username) : []
+      remotes.applyRoster(roster)
       notifyUi()
     },
     onRoomMembers(ids) {
@@ -197,7 +197,6 @@ export function createMultiplayerController({
         return (a.username || '').localeCompare(b.username || '')
       }),
       visibleRemotes: remotes.count,
-      inSafeZone,
       worldResetRemaining
     }
   }
@@ -210,6 +209,9 @@ export function createMultiplayerController({
       if (joined) {
         try { transport?.updateProfile({ skin: settings.skin }) } catch {}
       }
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'pvp') && joined) {
+      try { transport?.updateProfile({ pvp: !!settings.pvp }) } catch {}
     }
     notifyUi()
     return saved
@@ -264,7 +266,8 @@ export function createMultiplayerController({
       const res = await Promise.resolve(t.checkAndClaim({
         username,
         suit: localState.suit ?? 0,
-        skin: settings.skin || 'default'
+        skin: settings.skin || 'default',
+        pvp: !!settings.pvp
       }))
 
       if (!res?.ok) {
@@ -332,6 +335,7 @@ export function createMultiplayerController({
         amount: Number(data.amount) || 0,
         dir: Array.isArray(data.dir) ? data.dir : [0, -1, 0],
         kind: data.kind || 'pulse',
+        pvp: settings.pvp ? 1 : 0,
         u: settings.username
       })
     } catch {}
@@ -349,15 +353,8 @@ export function createMultiplayerController({
 
   function syncSuit(suit) {
     if (joined && transport) {
-      try { transport.updateProfile({ suit, skin: settings.skin }) } catch {}
+      try { transport.updateProfile({ suit, skin: settings.skin, pvp: !!settings.pvp }) } catch {}
     }
-  }
-
-  function setSafeZoneState(active) {
-    const next = !!active
-    if (next === inSafeZone) return
-    inSafeZone = next
-    notifyUi()
   }
 
   // One deterministic cycle anchored to UTC time. Every client derives the
@@ -408,7 +405,7 @@ export function createMultiplayerController({
     const s = getLocalState?.()
     if (!s) return
 
-    const key = `${s.p[0].toFixed(2)},${s.p[1].toFixed(2)},${s.p[2].toFixed(2)},${s.y.toFixed(2)},${s.pt.toFixed(2)},${s.suit},${s.sk},${s.fi},${s.ac},${s.hp ?? 100}`
+    const key = `${s.p[0].toFixed(2)},${s.p[1].toFixed(2)},${s.p[2].toFixed(2)},${s.y.toFixed(2)},${s.pt.toFixed(2)},${s.suit},${s.sk},${s.fi},${s.ac},${s.hp ?? 100},${settings.pvp ? 1 : 0}`
     const interval = key === lastSentKey ? STATE_SEND_IDLE_MS : STATE_SEND_ACTIVE_MS
     if (now - lastSendAt < interval) return
     lastSendAt = now
@@ -418,7 +415,8 @@ export function createMultiplayerController({
       transport.sendState({
         u: settings.username,
         ...s,
-        sk: settings.skin || 'default'
+        sk: settings.skin || 'default',
+        pvp: settings.pvp ? 1 : 0
       })
     } catch {}
   }
@@ -433,7 +431,6 @@ export function createMultiplayerController({
     get clientId() { return clientId },
     get joined() { return joined },
     get settings() { return settings },
-    get inSafeZone() { return inSafeZone },
     getSnapshot,
     updateSettings,
     resetSettings,
@@ -449,7 +446,6 @@ export function createMultiplayerController({
     remoteTarget: (...args) => remotes.target(...args),
     remoteSplash: (...args) => remotes.splash(...args),
     syncSuit,
-    setSafeZoneState,
     tick,
     dispose() {
       window.removeEventListener('pagehide', handleExit)

@@ -10,6 +10,7 @@ const VALID_SKIN_IDS = new Set(ARMOR_SKINS.map(s => s.id))
 export const DEFAULT_SETTINGS = {
   username: '',
   skin: 'default',
+  pvp: true,
   showRemoteNames: true,
   showHudBadge: true,
   syncDestruction: true,
@@ -66,7 +67,7 @@ export function loadMpSettings() {
     if (!parsed || typeof parsed !== 'object') return out
     if (typeof parsed.username === 'string') out.username = normalizeName(parsed.username)
     if (typeof parsed.skin === 'string' && VALID_SKIN_IDS.has(parsed.skin)) out.skin = parsed.skin
-    for (const flag of ['showRemoteNames', 'showHudBadge', 'syncDestruction']) {
+    for (const flag of ['pvp', 'showRemoteNames', 'showHudBadge', 'syncDestruction']) {
       if (typeof parsed[flag] === 'boolean') out[flag] = parsed[flag]
     }
     if (typeof parsed.customSupabaseUrl === 'string') {

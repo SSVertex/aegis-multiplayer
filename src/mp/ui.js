@@ -1,8 +1,8 @@
-// Online multiplayer entry modal, cosmetic armor skin selector, Safe Zone card,
+// Online multiplayer entry modal, cosmetic armor skin selector, PvP toggle,
 // 5-minute world reset countdown HUD pill, and attribution footer (100% English).
 
 import { ARMOR_SKINS, getSkinById, ARMOR_ABILITY_KEY_LABEL } from './skins.js'
-import { formatCountdown } from './safezones.js'
+import { formatCountdown } from './world-reset.js'
 
 const ATTRIBUTION_URL = 'https://github.com/Mnilax/aegis'
 const AUTHOR_URL = 'https://x.com/mnilax'
@@ -60,14 +60,6 @@ export function mountMultiplayerUI({ controller, onEnterGame, onCloseModal }) {
       </div>
     </div>
 
-    <div id="mpShieldCard" hidden aria-live="polite">
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 2 4 5.5V12c0 4.4 3.4 8.2 8 10 4.6-1.8 8-5.6 8-10V5.5Z"/>
-        <path d="m9 12 2 2 4-4"/>
-      </svg>
-      <span>SHIELDED</span>
-    </div>
-
     <div id="mpToastWrap" aria-live="polite"></div>
 
     <div id="mpOverlay" role="dialog" aria-modal="true" aria-labelledby="mpModalTitle">
@@ -105,6 +97,17 @@ export function mountMultiplayerUI({ controller, onEnterGame, onCloseModal }) {
               <span class="mp-hint">Visible only to other players</span>
             </label>
             <input id="mpUsername" class="mp-input" type="text" maxlength="18" placeholder="e.g. SkyVanguard" spellcheck="false" />
+          </div>
+
+          <div class="mp-field">
+            <div class="mp-label">
+              <span>PvP Damage</span>
+              <span class="mp-hint">Both pilots need PVP ON to deal damage</span>
+            </div>
+            <button type="button" class="mp-pvp-toggle" id="mpPvpToggle" role="switch" aria-checked="true">
+              <i class="mp-pvp-dot"></i>
+              <span id="mpPvpLabel">PVP ON</span>
+            </button>
           </div>
 
           <div class="mp-field">
@@ -188,7 +191,8 @@ export function mountMultiplayerUI({ controller, onEnterGame, onCloseModal }) {
   const hudPing = by('mpHudPing')
   const resetClock = by('mpResetClock')
   const resetBadge = by('mpResetBadge')
-  const shieldCard = by('mpShieldCard')
+  const pvpToggle = by('mpPvpToggle')
+  const pvpLabel = by('mpPvpLabel')
   const toastWrap = by('mpToastWrap')
   const skinGrid = by('mpSkinGrid')
 
@@ -215,6 +219,10 @@ export function mountMultiplayerUI({ controller, onEnterGame, onCloseModal }) {
     optNames.checked = !!s.showRemoteNames
     optHud.checked = !!s.showHudBadge
     optDestroy.checked = !!s.syncDestruction
+    const pvpOn = s.pvp !== false
+    pvpToggle.classList.toggle('off', !pvpOn)
+    pvpToggle.setAttribute('aria-checked', String(pvpOn))
+    pvpLabel.textContent = pvpOn ? 'PVP ON' : 'PVP OFF'
     if (document.activeElement !== supaUrlInput) supaUrlInput.value = s.customSupabaseUrl || ''
     if (document.activeElement !== supaKeyInput) supaKeyInput.value = s.customSupabaseAnonKey || ''
     skinGrid.querySelectorAll('.mp-skin-btn').forEach(btn => {
@@ -273,9 +281,6 @@ export function mountMultiplayerUI({ controller, onEnterGame, onCloseModal }) {
       resetBadge.classList.toggle('soon', snap.worldResetRemaining <= 30)
     }
 
-    if (shieldCard) {
-      shieldCard.hidden = !snap.inSafeZone
-    }
   }
 
   function open(focusInput = true) {
@@ -309,6 +314,11 @@ export function mountMultiplayerUI({ controller, onEnterGame, onCloseModal }) {
       setTimeout(() => el.remove(), 260)
     }, 3400)
   }
+
+  pvpToggle.addEventListener('click', () => {
+    const current = controller.getSnapshot().settings.pvp !== false
+    showSavedFlash(controller.updateSettings({ pvp: !current }))
+  })
 
   skinGrid.addEventListener('click', e => {
     const btn = e.target.closest('.mp-skin-btn')

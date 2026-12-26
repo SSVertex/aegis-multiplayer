@@ -45,6 +45,7 @@ export function createSupabaseTransport({ url, anonKey, clientId, callbacks }) {
         username: meta.username,
         suit: meta.suit ?? 0,
         skin: meta.skin || 'default',
+        pvp: meta.pvp !== false && meta.pvp !== 0,
         joinedAt: meta.joinedAt || 0
       })
     }
@@ -125,6 +126,7 @@ export function createSupabaseTransport({ url, anonKey, clientId, callbacks }) {
         username: profile.username,
         suit: profile.suit ?? 0,
         skin: profile.skin || 'default',
+        pvp: profile.pvp !== false,
         clientId,
         joinedAt: Date.now()
       }
@@ -296,6 +298,7 @@ export function createBroadcastChannelTransport({ clientId, callbacks }) {
         username: profile.username,
         suit: profile.suit ?? 0,
         skin: profile.skin || 'default',
+        pvp: profile.pvp !== false,
         clientId,
         joinedAt: Date.now()
       }
